@@ -44,7 +44,10 @@ Merkitse jokaisesta testistä päivämäärä, käyttöjärjestelmä- ja selainv
 | Vitest | 10/10. Jonon korjaus ja peruminen, lukittu lähetys sekä täsmällinen Excelin solukartta ja tekstimuoto |
 | PostgreSQL 18.7 | 1/1 integraatiosarja, mukaan lukien omistajuus, GRANT ja RLS, kaksi samanaikaista tallentajaa, PostgreSQL-revisiot, arkistoinnin jälkeinen koodisynkronointi ja kadonneen vastauksen uudelleenyritys |
 | Playwright Chromium 156 | 9/9. Lisäksi offline-jonon korjaus ja peruminen, arkistointi lukutilassa, Excel-ilmoituksen kohdistus, natiivin ja digitaalisen zoomauksen valinta sekä Service Workerin scope ja naapurisovelluksen välimuisti |
+| Paikalliset Realtime 2.76.5 ja PostgREST 14.8 | Läpäisty PostgreSQL 18.7:llä ja paikallisesti allekirjoitetuilla testitunnuksilla. App-migraatio ajettiin `postgres`-roolilla. Testattiin yksityinen Broadcast, Presence, vieraan käyttäjän kanavakielto, REST-oikeudet, arkistoidun listan RPC ja uusintayritys. |
 | Tuotantomoodin build | Läpäisty testikonfiguraatiolla |
 | npm audit | 0 tunnettua haavoittuvuutta käytetyllä lukitustiedostolla |
 
-Tuotannon Supabase-kirjautuminen, Realtime-palvelu, Pages-julkaisu, fyysiset kamerat, iPhonen kotinäyttöasennus, Microsoft Excel ja selaimen suora tiedostoonkirjoitus odottavat hyväksymistestausta.
+Testissä odotettiin, että Realtime-palvelun Broadcast-replikointi oli käynnistynyt. Sovelluksen säännöllinen tilannekuvahaku kattaa käynnistyksessä tai yhteyskatkossa väliin jääneet ilmoitukset.
+
+Tuotannon Supabase Auth -kirjautuminen, projektin Realtime-asetukset, Pages-julkaisu, fyysiset kamerat, iPhonen kotinäyttöasennus, Microsoft Excel ja selaimen suora tiedostoonkirjoitus odottavat hyväksymistestausta.
