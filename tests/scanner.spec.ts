@@ -6,10 +6,10 @@ import { SupabaseFixture } from './mock-supabase'
 
 const path = '/code-scanner/'
 
-async function login(page: Page) {
+async function login(page: Page, email = 'scanner@example.invalid', password = 'test-password') {
   await page.goto(path)
-  await page.getByLabel('Sähköposti').fill('scanner@example.invalid')
-  await page.getByLabel('Salasana', { exact: true }).fill('test-password')
+  await page.getByLabel('Sähköposti').fill(email)
+  await page.getByLabel('Salasana', { exact: true }).fill(password)
   await page.getByRole('button', { name: 'Kirjaudu sisään' }).click()
   await expect(page.getByRole('heading', { name: 'Listat', exact: true })).toBeVisible()
   await expect(page.locator('.syncbar')).toContainText('Yhdistetty')
@@ -411,4 +411,97 @@ test('opens the whole list card and its localized button on desktop and mobile',
       await page.getByRole('button', { name: back }).click()
     }
   }
+})
+
+test('keeps lists, settings, Presence, drafts and Excel file handles separate when switching accounts', async ({ context, page, browser }) => {
+  const fixture = new SupabaseFixture()
+  await fixture.attach(context)
+  await context.addInitScript(() => {
+    Object.defineProperty(window, 'showSaveFilePicker', {
+      value: async () => (await navigator.storage.getDirectory()).getFileHandle('fixture.xlsx', { create: true }),
+    })
+  })
+  const phone = await browser.newContext(devices['iPhone 13'])
+  await fixture.attach(phone)
+  await syntheticCamera(phone)
+  try {
+    await login(page)
+    await newList(page, 'Ensimmäisen käyttäjän lista', 'ocr')
+    await page.getByRole('button', { name: 'Ensimmäisen käyttäjän lista' }).click()
+    await manual(page, '001-PRIVATE')
+    await expect.poll(() => fixture.codes.map(row => row.code)).toEqual(['001-PRIVATE'])
+    await page.getByRole('button', { name: 'Excel-vienti' }).click()
+    await page.getByRole('button', { name: 'Tallenna nimellä' }).click()
+    await expect(page.locator('#feedback')).toContainText('tallennettu')
+    await page.getByRole('button', { name: 'Excel-vienti' }).click()
+    await expect(page.getByRole('button', { name: 'Päivitä aiempi tiedosto' })).toBeVisible()
+    await page.getByRole('button', { name: 'Peruuta' }).click()
+
+    const cameraPage = await phone.newPage()
+    await login(cameraPage)
+    await cameraPage.getByRole('button', { name: 'Ensimmäisen käyttäjän lista' }).click()
+    await cameraPage.getByRole('button', { name: 'Avaa kamera' }).click()
+    await expect(page.locator('.syncbar .phone')).toBeVisible()
+
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined))
+    await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true)
+    await context.setOffline(true)
+    await manual(page, 'A-OFFLINE')
+    await expect(page.locator('.syncbar')).toContainText('Synkronoimatta 1')
+    await page.getByRole('button', { name: 'Kirjaudu ulos' }).click()
+    await expect(page.getByRole('heading', { name: 'Kirjaudu sisään' })).toBeVisible()
+    await context.setOffline(false)
+
+    await login(page, 'second@example.invalid')
+    await expect(page.getByRole('article')).toHaveCount(0)
+    await expect(page.locator('.syncbar .phone')).toHaveCount(0)
+    await expect(page.locator('.syncbar')).not.toContainText('Synkronoimatta')
+    await newList(page, 'Toisen käyttäjän lista')
+    await page.getByRole('button', { name: 'Toisen käyttäjän lista' }).click()
+    await manual(page, 'B-ONLY')
+    await expect.poll(() => fixture.second.codes.map(row => row.code)).toEqual(['B-ONLY'])
+    await page.getByRole('button', { name: 'Excel-vienti' }).click()
+    await expect(page.getByRole('button', { name: 'Päivitä aiempi tiedosto' })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Peruuta' }).click()
+    await page.getByRole('button', { name: 'Asetukset', exact: true }).click()
+    await page.getByLabel('Teema').selectOption('dark')
+    await page.getByRole('button', { name: 'Tallenna', exact: true }).click()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+    await page.getByRole('button', { name: 'Kirjaudu ulos' }).click()
+    await expect(page.getByRole('heading', { name: 'Kirjaudu sisään' })).toBeVisible()
+
+    await login(page)
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'auto')
+    await expect(page.getByRole('button', { name: /Toisen käyttäjän lista/ })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Ensimmäisen käyttäjän lista' }).click()
+    await expect(page.getByRole('cell', { name: 'A-OFFLINE', exact: true })).toBeVisible()
+    await expect(page.getByRole('cell', { name: 'B-ONLY' })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Excel-vienti' }).click()
+    await expect(page.getByRole('button', { name: 'Päivitä aiempi tiedosto' })).toBeVisible()
+    expect(fixture.second.codes.map(row => row.code)).toEqual(['B-ONLY'])
+  } finally { await phone.close() }
+})
+
+test('a recovery link changes only the intended account password', async ({ context, page }) => {
+  const fixture = new SupabaseFixture()
+  await fixture.attach(context)
+  await login(page)
+  await newList(page, 'Ensimmäinen')
+  await page.goto('about:blank')
+  await page.goto(fixture.recoveryLink('second@example.invalid'))
+  await expect(page.getByRole('heading', { name: 'Uusi salasana' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Ensimmäinen' })).toHaveCount(0)
+  await page.getByLabel('Uusi salasana').fill('second-updated-password')
+  await page.getByRole('button', { name: 'Uusi salasana' }).click()
+  await expect(page.getByRole('heading', { name: 'Listat', exact: true })).toBeVisible()
+  await expect(page.getByRole('article')).toHaveCount(0)
+  expect(fixture.second.password).toBe('second-updated-password')
+  expect(fixture.password).toBe('test-password')
+  await page.getByRole('button', { name: 'Kirjaudu ulos' }).click()
+  await expect(page.getByRole('heading', { name: 'Kirjaudu sisään' })).toBeVisible()
+  await page.getByLabel('Sähköposti').fill('second@example.invalid')
+  await page.getByLabel('Salasana', { exact: true }).fill('test-password')
+  await page.getByRole('button', { name: 'Kirjaudu sisään' }).click()
+  await expect(page.getByRole('alert')).toContainText('Kirjautuminen epäonnistui')
+  await login(page, 'second@example.invalid', 'second-updated-password')
 })

@@ -59,14 +59,18 @@ test('migration on PostgreSQL: ownership, private notifications, durable retries
     const { rows: [{ id: another }] } = await a.query("insert into lists(name,code_type,scan_method) values ('Another list','mac','barcode') returning id")
     await b.query('reset role')
     await b.query('set role anon')
-    await assert.rejects(b.query('select * from lists'), { code: '42501' })
+    for (const table of ['lists', 'codes', 'user_settings', 'code_operations']) {
+      await assert.rejects(b.query('select * from ' + table), { code: '42501' })
+    }
     await assert.rejects(b.query('select public.scanner_snapshot()'), { code: '42501' })
     await asUser(b, owner)
 
     const { rows: [{ scanner_snapshot: foreign }] } = await c.query('select public.scanner_snapshot()')
     assert.deepEqual(foreign, { lists: [], codes: [], settings: null })
     await assert.rejects(write(c, randomUUID(), 'add', randomUUID(), list, '001122334455'), /LIST_MISSING/)
+    assert.equal((await c.query('update lists set name=$2 where id=$1', [list, 'Foreign edit'])).rowCount, 0)
     assert.equal((await c.query('delete from lists where id = $1', [list])).rowCount, 0)
+    await assert.rejects(c.query("select scanner_copy($1,'Foreign copy',true)", [list]), /LIST_MISSING/)
     await assert.rejects(c.query('insert into user_settings(user_id) values ($1)', [owner]), { code: '42501' })
 
     const ids = [randomUUID(), randomUUID()]
@@ -106,6 +110,25 @@ test('migration on PostgreSQL: ownership, private notifications, durable retries
     await a.query("insert into user_settings(language, theme) values ('en','dark')")
     assert.equal((await a.query('select language from user_settings')).rows[0].language, 'en')
     assert.equal((await c.query('select * from user_settings')).rowCount, 0)
+    await c.query("insert into user_settings(language, theme) values ('fi','light')")
+    assert.equal((await c.query("update user_settings set theme='dark' where user_id=$1", [owner])).rowCount, 0)
+    assert.equal((await c.query('delete from user_settings where user_id=$1', [owner])).rowCount, 0)
+    const { rows: [{ id: otherList }] } = await c.query(
+      "insert into lists(name,code_type,scan_method) values ('Second account','mac','qr') returning id")
+    // An operation UUID and a canonical code can coincide on different accounts.
+    await write(c, operations[0], 'add', randomUUID(), otherList, original.code)
+    const { rows: [{ scanner_snapshot: own }] } = await c.query('select public.scanner_snapshot()')
+    assert.deepEqual(own.lists.map(row => row.id), [otherList])
+    assert.deepEqual(own.codes.map(row => [row.list_id, row.code]), [[otherList, original.code]])
+    assert.equal(own.settings.theme, 'light')
+    const { rows: [{ scanner_snapshot: first }] } = await a.query('select public.scanner_snapshot()')
+    assert.ok(first.lists.every(row => row.user_id === owner))
+    assert.ok(first.codes.every(row => row.list_id !== otherList))
+    assert.equal(first.settings.theme, 'dark')
+    assert.equal((await c.query('select count(*)::int from code_operations')).rows[0].count, 1)
+    await c.query("select set_config('realtime.topic', $1, false)", ['code-scanner:' + stranger])
+    await c.query("insert into realtime.messages(extension) values ('presence')")
+    await assert.rejects(a.query("insert into realtime.messages(extension) values ('presence')"), { code: '42501' })
 
     const { rows: [{ scanner_copy: copy }] } = await a.query("select scanner_copy($1,'Copy',true)", [list])
     const { rows: [{ scanner_copy: blank }] } = await a.query("select scanner_copy($1,'Empty copy',false)", [list])
