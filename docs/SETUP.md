@@ -36,6 +36,18 @@ Broadcast käyttää Supabasen omaa `realtime.send(jsonb,text,text,boolean)` -fu
 
 Tarkista migraation jälkeen kahdella istunnolla, että aktiivinen kamera näkyy vain saman käyttäjän istunnossa ja tallennettu koodi ilmestyy toiselle laitteelle. Eri käyttäjällä ja ilman kirjautumista samoihin riveihin tai yksityiseen kanavaan ei saa päästä. Tarkemmat käyttöoikeudet löytyvät migraation `GRANT`-, `REVOKE`- ja `CREATE POLICY` -lauseista. [Supabase Realtime Authorization](https://supabase.com/docs/guides/realtime/authorization) · [Supabase Broadcast](https://supabase.com/docs/guides/realtime/broadcast)
 
+## Hyväksyttyjen käyttäjien lisääminen
+
+Käyttöoikeuden myöntää Supabase-projektin ylläpitäjä. Jokainen kirjautuu omalla sähköpostiosoitteellaan ja näkee omat listansa, koodinsa ja asetuksensa. Nykyisen migraation omistajuus- ja kanavasäännöt koskevat jokaista tunnusta. Uuden käyttäjän lisääminen ei vaadi SQL-migraatiota.
+
+1. Avaa Code Scanner -projekti ja tarkista **Authentication → Sign In / Providers → User Signups**. Pidä **Allow new users to sign up** sekä anonyymi kirjautuminen pois käytöstä. Pidä sähköpostikirjautuminen käytössä.
+2. Tarkista **Authentication → URL Configuration**. Aseta **Site URL** ja sallittu **Redirect URL** osoitteeseen `https://rahkama.fi/code-scanner/`.
+3. Valitse **Authentication → Users → Add user → Create user**. Anna hyväksytyn henkilön sähköpostiosoite ja satunnainen, vahva väliaikainen salasana. Valitse **Auto Confirm User**, kun sähköpostiosoite on varmistettu. Luo tunnus.
+4. Pyydä käyttäjää avaamaan Code Scanner ja valitsemaan **Palauta salasana**. Käyttäjä pyytää linkin omaan sähköpostiinsa, avaa sen ja asettaa oman salasanansa. Sama palautuspolku toimii salasanan vaihtamiseen myöhemmin. Supabasen oletuslähetys on rajattu projektitiimin osoitteisiin. Määritä oma SMTP, jos hyväksytyt käyttäjät ovat projektitiimin ulkopuolelta. [Supabase SMTP -ohje](https://supabase.com/docs/guides/auth/auth-smtp)
+5. Varmista käyttöönotto kahdella tunnuksella. Luo kummallekin oma lista ja tarkista tilinvaihdossa, että vain valitun tunnuksen tiedot ja Excel-kohteet näkyvät. Testaa palautusviestin toimitus ja salasanan vaihto oikealla sähköpostiosoitteella.
+
+Uloskirjautuminen piilottaa edellisen tunnuksen tiedot sovelluksessa. Lähettämättömät koodit ja tallennuskohteet säilyvät selaimen profiilissa oman tunnuksen seuraavaan kirjautumiseen. Jos laitteen käyttäjät tarvitsevat toisistaan erilliset paikalliset tallennustilat myös sovelluksen ulkopuolella, käyttäkää omia selain- tai käyttöjärjestelmäprofiileja. Excel-tiedoston käyttöoikeudet määräytyvät tallennushakemiston mukaan.
+
 ## 2. Hyväksy ja julkaise
 
 1. Katselmoi pull request ja yhdistä se GitHubissa `main`-haaraan, kun tarkistukset ovat kunnossa.

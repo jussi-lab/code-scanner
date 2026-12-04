@@ -6,7 +6,7 @@ const strings = {
   emptyLists: ['Ei listoja.', 'No lists.'],
   newList: ['Uusi lista', 'New list'],
   settings: ['Asetukset', 'Settings'],
-  open: ['Avaa', 'Open'],
+  open: ['Avaa lista', 'Open list'],
   rename: ['Nimeä uudelleen', 'Rename'],
   archive: ['Arkistoi', 'Archive'],
   reopen: ['Avaa uudelleen', 'Reopen'],

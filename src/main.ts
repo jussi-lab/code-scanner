@@ -168,8 +168,13 @@ function renderHome(lists: List[]) {
     const entries = lists.filter(list => Boolean(list.archived_at) === archived)
     return `<section aria-labelledby="${archived ? 'archived' : 'active'}">
       <h2 id="${archived ? 'archived' : 'active'}" class="section-title">${t(archived ? 'archived' : 'active')}</h2>
-      ${entries.length ? `<div class="cards">${entries.map(list => `<article class="card panel">
-        <h3><button type="button" class="list-link" data-action="list:${list.id}">${html(list.name)} <span aria-hidden="true">→</span></button></h3>
+      ${entries.length ? `<div class="cards">${entries.map(list => `<article class="card panel" data-action="list:${list.id}">
+        <div class="card-heading">
+          <h3 id="list-title-${list.id}">${html(list.name)}</h3>
+          <button type="button" class="primary list-open" aria-labelledby="list-open-${list.id} list-title-${list.id}">
+            <span id="list-open-${list.id}">${t('open')} <span aria-hidden="true">→</span></span>
+          </button>
+        </div>
         <p class="muted">${t(list.code_type)} <span aria-hidden="true">·</span> ${t(list.scan_method)}</p>
         <dl><div><dt>${t('count')}</dt><dd>${rows(list).length}</dd></div>
         <div><dt>${t('modified')}</dt><dd>${formatTime(list.updated_at)}</dd></div></dl>
