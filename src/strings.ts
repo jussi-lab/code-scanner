@@ -97,6 +97,8 @@ const strings = {
   noExport: ['Ei vielä viety Exceliin', 'Never exported to Excel'],
   exported: ['Excel muodostettu tai tallennettu', 'Excel generated or saved'],
   stale: ['Listaa muutettu viimeisimmän Excel-viennin jälkeen', 'List changed since the last Excel export'],
+  archiveWhileScanning: ['Lista arkistoitiin. Jo tallennetut muutokset synkronoituvat. Avaa lista uudelleen jatkaaksesi lukemista.', 'This list was archived. Saved changes will sync. Reopen the list to resume scanning.'],
+  exportScannerActive: ['Puhelimessa on tämän listan lukuyhteys aktiivisena. Vienti sisältää tällä laitteella näkyvät koodit. Puhelimessa tai muilla laitteilla voi vielä olla synkronoimattomia koodeja.', 'A phone is scanning this list. The export includes the codes visible on this device. The phone or other devices may still have unsynced codes.'],
   exportWarning: ['Listalta saattaa puuttua puhelimella viimeksi luettuja koodeja.', 'The list may be missing codes most recently scanned on your phone.'],
   exportLocal: ['Viennissä käytetään tällä laitteella näkyviä koodeja. Palvelimen vientitila voi jäädä ennalleen.', 'The export uses the codes visible on this device. The server export status may remain unchanged.'],
   saveAs: ['Tallenna nimellä', 'Save as'],

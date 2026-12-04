@@ -125,7 +125,8 @@ create trigger bump_list_delete after delete on public.codes
 create trigger touch_list before update on public.lists for each row execute function public.touch_list();
 
 create policy scanner_private_receive on realtime.messages for select to authenticated
-  using ((select realtime.topic()) = 'code-scanner:' || (select auth.uid())::text);
+  using (extension in ('broadcast','presence')
+    and (select realtime.topic()) = 'code-scanner:' || (select auth.uid())::text);
 
 create policy scanner_private_presence on realtime.messages for insert to authenticated
   with check (extension = 'presence' and (select realtime.topic()) = 'code-scanner:' || (select auth.uid())::text);
@@ -158,6 +159,8 @@ begin
     on conflict do nothing returning id into affected;
   if affected is null then return 'ok'; end if;
 
+  -- Archive is a scanner UI state, not a write barrier. Devices that were
+  -- offline can deliver previously queued changes after the list is archived.
   -- Acquire parent first, consistently with cascade deletion and the revision trigger.
   perform 1 from public.lists where id = parent for update;
   if not found then raise exception 'LIST_MISSING'; end if;

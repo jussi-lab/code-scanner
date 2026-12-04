@@ -1,5 +1,5 @@
 import { openDB, type DBSchema } from 'idb'
-import { duplicate, empty, rowsWithQueue, type Operation, type Snapshot } from './model'
+import { duplicate, empty, isDraft, rowsWithQueue, type Operation, type Snapshot } from './model'
 
 interface Database extends DBSchema {
   snapshot: { key: string; value: Snapshot }
@@ -46,13 +46,39 @@ export async function enqueue(user: string, operation: Operation) {
   const [snapshot, queue] = await Promise.all([
     tx.objectStore('snapshot').get(user), store.getAll(range(user)),
   ])
-  if (queue.some(item => item.row.id === operation.row.id)) return 'pending'
+  const pending = queue.find(item => item.row.id === operation.row.id)
+  if (pending && (!isDraft(pending) || operation.action === 'add')) return 'pending'
+  if (pending && operation.action === 'delete') {
+    await store.delete([user, pending.id])
+    await tx.done
+    return 'ok'
+  }
   if (operation.action !== 'delete' && duplicate(rowsWithQueue(snapshot ?? empty, byTime(queue)), operation.row)) {
     return 'duplicate'
   }
-  await store.add(operation, [user, operation.id])
+  if (pending) {
+    await store.delete([user, pending.id])
+    operation = {
+      ...operation, action: 'add', expected: null,
+      row: { ...operation.row, scanned_at: pending.row.scanned_at },
+    }
+  }
+  await store.add({ ...operation, submitted: false }, [user, operation.id])
   await tx.done
   return 'ok'
+}
+
+// Seal the persisted payload before RPC. An edit that committed first removed
+// the old operation ID, so a synchronizer with a stale snapshot skips it.
+export async function prepareSubmission(user: string, id: string) {
+  const db = await database()
+  const tx = db.transaction('queue', 'readwrite')
+  const operation = await tx.store.get([user, id])
+  if (!operation || operation.issue) return
+  const submitted = { ...operation, submitted: true }
+  await tx.store.put(submitted, [user, id])
+  await tx.done
+  return submitted
 }
 
 export async function integrate(user: string, snapshot: Snapshot, acknowledged: string[]) {
@@ -68,7 +94,8 @@ export async function integrate(user: string, snapshot: Snapshot, acknowledged: 
 export async function recordIssue(user: string, operation: Operation, issue: string) {
   const db = await database()
   const tx = db.transaction('queue', 'readwrite')
-  if (await tx.store.get([user, operation.id])) await tx.store.put({ ...operation, issue }, [user, operation.id])
+  const current = await tx.store.get([user, operation.id])
+  if (current) await tx.store.put({ ...current, issue }, [user, operation.id])
   await tx.done
 }
 

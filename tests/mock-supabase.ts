@@ -20,6 +20,7 @@ export class SupabaseFixture {
   writes = 0
   recovery = 0
   private sockets = new Map<WebSocketRoute, { topic: string; ref: string }>()
+  private presences = new Map<WebSocketRoute, { list: string; device: string }>()
   private operations = new Set<string>()
 
   private emit() {
@@ -28,14 +29,32 @@ export class SupabaseFixture {
     }
   }
 
+  private emitPresence() {
+    const presence = Object.fromEntries([...this.presences].map(([socket, state]) => {
+      const ref = this.sockets.get(socket)!.ref
+      return [ref + state.list, { metas: [{ ...state, phx_ref: ref }] }]
+    }))
+    for (const [socket, { topic, ref }] of this.sockets) {
+      socket.send(JSON.stringify([ref, null, topic, 'presence_state', presence]))
+    }
+  }
+
   async attach(context: BrowserContext) {
     await context.routeWebSocket('wss://test-scanner.invalid/**', socket => {
-      socket.onClose(() => { this.sockets.delete(socket) })
+      socket.onClose(() => {
+        this.sockets.delete(socket)
+        if (this.presences.delete(socket)) this.emitPresence()
+      })
       socket.onMessage(input => {
         if (typeof input !== 'string') return
-        const [join, ref, topic, event] = JSON.parse(input) as string[]
+        const [join, ref, topic, event, payload] = JSON.parse(input)
         if (event === 'phx_join') this.sockets.set(socket, { topic, ref })
         socket.send(JSON.stringify([join, ref, topic, 'phx_reply', { status: 'ok', response: {} }]))
+        if (event === 'presence') {
+          if (payload.event === 'track') this.presences.set(socket, payload.payload)
+          if (payload.event === 'untrack') this.presences.delete(socket)
+          this.emitPresence()
+        }
       })
     })
     await context.route('https://test-scanner.invalid/**', async route => {

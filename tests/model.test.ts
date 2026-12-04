@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto'
 import { describe, expect, it } from 'vitest'
 import { strFromU8, unzipSync } from 'fflate'
 import { makeExcel } from '../src/excel'
-import { enqueue, integrate, readLocal, recordIssue } from '../src/local'
+import { enqueue, integrate, prepareSubmission, readLocal, recordIssue } from '../src/local'
 import { empty, filename, formatTime, rowsWithQueue, validate, type Code, type List, type Operation } from '../src/model'
 
 const readTime = '2026-07-16T10:00:33.000Z'
@@ -54,6 +54,38 @@ describe('IndexedDB queue', () => {
     expect((await readLocal('user1')).queue).toHaveLength(3)
   })
 
+  it('atomically replaces or cancels an unsent add and rejects duplicates', async () => {
+    const user = 'draft'
+    const draft = operation('0001', 'a')
+    await enqueue(user, draft)
+    await enqueue(user, operation('0002', 'b'))
+    const edit: Operation = { ...draft, id: 'edit', action: 'edit', row: row('0002', 'a', '2026-07-17T10:00:00Z') }
+    expect(await enqueue(user, edit)).toBe('duplicate')
+    edit.row.code = edit.row.normalized_code = '0003'
+    expect(await enqueue(user, edit)).toBe('ok')
+    expect(await prepareSubmission(user, draft.id)).toBeUndefined()
+    const { queue } = await readLocal(user)
+    expect(queue.find(item => item.id === edit.id)).toMatchObject({
+      action: 'add', row: { id: 'a', code: '0003', scanned_at: readTime }, submitted: false,
+    })
+    expect(await enqueue(user, { ...edit, id: 'cancel', action: 'delete' })).toBe('ok')
+    expect(await prepareSubmission(user, edit.id)).toBeUndefined()
+    expect((await readLocal(user)).queue.map(item => item.row.code)).toEqual(['0002'])
+  })
+
+  it('keeps an attempted payload immutable after a lost response and across readers', async () => {
+    const user = 'submitted'
+    const draft = operation('OLD', 'a')
+    await enqueue(user, draft)
+    const wire = await prepareSubmission(user, draft.id)
+    const changes = ['edit', 'delete'].map((action, index) => enqueue(user, {
+      ...draft, id: 'change-' + index, action: action as 'edit' | 'delete', row: row('NEW', 'a'),
+    }))
+    expect(await Promise.all(changes)).toEqual(['pending', 'pending'])
+    expect((await readLocal(user)).queue).toEqual([wire])
+    expect(await prepareSubmission(user, draft.id)).toEqual(wire)
+  })
+
   it('retains failed operations and atomically removes acknowledged ones', async () => {
     const saved = operation('0001', '6')
     const failed = operation('0002', '7')
@@ -62,7 +94,7 @@ describe('IndexedDB queue', () => {
     await recordIssue('isolated', failed, 'LIST_MISSING')
     await integrate('isolated', { ...empty, lists: [list], codes: [saved.row] }, [saved.id])
     const { snapshot, queue } = await readLocal('isolated')
-    expect(queue).toEqual([{ ...failed, issue: 'LIST_MISSING' }])
+    expect(queue).toEqual([{ ...failed, submitted: false, issue: 'LIST_MISSING' }])
     expect(rowsWithQueue(snapshot, queue)).toEqual([saved.row])
     expect(snapshot.codes[0].scanned_at).toBe(readTime)
   })
@@ -89,15 +121,19 @@ describe('Excel export', () => {
     const sheet = xml('worksheets/sheet1.xml')
     const strings = xml('sharedStrings.xml')
     expect(Object.keys(files).filter(name => /^xl\/worksheets\/sheet/.test(name))).toEqual(['xl/worksheets/sheet1.xml'])
-    for (const cell of ['A1', 'A3', 'B3', 'C3', 'D3', 'A4', 'C4', 'D7']) {
-      expect(sheet).toContain(`r="${cell}"`)
-    }
+    const shared = [...strings.matchAll(/<si><t[^>]*>([\s\S]*?)<\/t><\/si>/g)].map(entry => entry[1])
+    const cells = new Map([...sheet.matchAll(/<c\b([^>]*)><v>([^<]*)<\/v><\/c>/g)].map(([, attrs, value]) => {
+      const coord = /\br="([^"]+)"/.exec(attrs)?.[1]
+      return [coord, attrs.includes('t="s"') ? shared[Number(value)] : Number(value)]
+    }))
+    expect(Object.fromEntries(cells)).toEqual({
+      A1: 'Wilderness &amp; Safaris',
+      A3: '#', B3: 'Tyyppi', C3: 'Koodi', D3: 'Aika',
+      A4: 1, B4: 'Yleinen koodi', C4: '00001234567890123456', D4: '16.7.2026 klo 13.00.33',
+      A5: 2, B5: 'Yleinen koodi', C5: '=1+9', D5: '16.7.2026 klo 13.00.33',
+      A6: 3, B6: 'Yleinen koodi', C6: '  a &amp; b_x000D_\n_x005F_x000D_', D6: '16.7.2026 klo 13.00.33',
+      A7: 4, B7: 'Yleinen koodi', C7: '1/2/2026', D7: '16.7.2026 klo 13.00.33',
+    })
     expect(sheet).not.toMatch(/r="[A-Z]+2"|r="E\d+"|<f[ >]/)
-    expect(sheet.match(/<c\b[^>]*r="C[4-7]"[^>]*>/g)).toHaveLength(4)
-    expect(sheet).toMatch(/<c\b[^>]*r="C4"[^>]*t="s"/)
-    for (const value of ['Wilderness &amp; Safaris', 'Tyyppi', 'Koodi', 'Aika', '00001234567890123456',
-      '=1+9', '1/2/2026', '16.7.2026 klo 13.00.33', 'a &amp; b_x000D_', '_x005F_x000D_']) {
-      expect(strings).toContain(value)
-    }
   })
 })

@@ -30,6 +30,12 @@ Toimeksiannossa GitHub-repositorio `jussi-lab/code-scanner`, Pagesin GitHub Acti
 
 5. Tarkista **Authentication → URL Configuration** ja varmista, että palautuslinkit osoittavat yllä olevaan tuotanto-osoitteeseen. Tarkista **Realtime → Settings**, että Realtime on käytössä. Yksityisen Broadcastin politiikat, triggerit ja API GRANT -oikeudet tulevat SQL-migraatiossa. **Database → Publications** -kohdassa sovellustauluja ei tarvitse kytkeä Postgres Changes -julkaisuun.
 
+### Realtime-varmennus
+
+Broadcast käyttää Supabasen omaa `realtime.send(jsonb,text,text,boolean)` -funktiota ja `realtime.messages`-taulua. Tarkista SQL Editorissa ennen migraatiota, että `select to_regprocedure('realtime.send(jsonb,text,text,boolean)')` palauttaa funktion ja että `realtime.messages`-taulun RLS on päällä. Tietokantatriggeri lähettää yksityisen Broadcastin. Kaksi kirjautunutta istuntoa samalla tunnuksella voi lukea omistajan aiheen Broadcastia ja Presenceä. Presence-kirjoitusoikeus rajataan oman aiheen `presence`-viesteihin. Sovellus käyttää Realtime-palvelun omia schema- ja tauluoikeuksia. Julkisten kanavien salliminen on projektitason asetus. Code Scanner valitsee yksityisen kanavan jokaisessa tilauksessa.
+
+Tarkista migraation jälkeen kahdella istunnolla, että aktiivinen kamera näkyy vain saman käyttäjän istunnossa ja tallennettu koodi ilmestyy toiselle laitteelle. Eri käyttäjällä ja ilman kirjautumista samoihin riveihin tai yksityiseen kanavaan ei saa päästä. Tarkemmat käyttöoikeudet löytyvät migraation `GRANT`-, `REVOKE`- ja `CREATE POLICY` -lauseista. [Supabase Realtime Authorization](https://supabase.com/docs/guides/realtime/authorization) · [Supabase Broadcast](https://supabase.com/docs/guides/realtime/broadcast)
+
 ## 2. Hyväksy ja julkaise
 
 1. Katselmoi pull request ja yhdistä se GitHubissa `main`-haaraan, kun tarkistukset ovat kunnossa.

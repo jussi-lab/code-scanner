@@ -31,18 +31,19 @@ Merkitse jokaisesta testistä päivämäärä, käyttöjärjestelmä- ja selainv
 | Windows Chrome | Sama tunnus, lista, asetukset, koodin muokkaus ja poisto rinnakkain iPhonen kanssa | Tieto päivittyy molempiin ilman sivun päivitystä. Saman koodin samanaikainen syöttö jättää yhden rivin ja alkuperäisen ajan |
 | Windows Edge | Vie Exceliin, valitse tiedosto, muuta listaa ja päivitä sama tiedosto | Sovellus näyttää erikseen latauksen ja vahvistetun tallennuksen. Tiedoston aiempi versio ilmoitetaan vanhentuneeksi |
 | Microsoft Excel Windowsissa | Avaa tiedosto, jossa on etunollia, pitkiä lukuja, alku `=` ja MAC-osoitteita | Nimi on A1:ssä, rivi 2 tyhjä, otsikot rivillä 3 ja vain neljä saraketta. Koodit ovat tekstiä ja kellonaika on Helsinki-ajassa |
+| iPhone ja Windows | Korjaa yksi ja peru toinen lähettämätön lisäys offline, arkistoi lista tietokoneella ja palaa verkkoon | Korjattu koodi ilmestyy arkistoon alkuperäisellä lukuajalla. Peruttu koodi ei ilmesty. Aktiivinen lukutila sulkeutuu, kun tieto arkistoinnista saapuu. |
 | iPhone ja Windows | Muokkaa koodia offline ja poista samalla lista toisella laitteella | Listaa ei luoda uudestaan. Paikallinen tunniste näkyy ristiriitana paluun jälkeen |
 | Windows Chrome / Edge | Pyydä ja avaa salasanan palautuslinkki | Linkki avaa tuotannon Code Scannerin salasananvaihdon ja uusi salasana toimii |
 
 
-## Toteutuksen tarkistustulos 4.12.2026
+## Katselmointikorjausten tarkistustulos 4.12.2026
 
 | Tarkistus | Tulos |
 |---|---|
 | TypeScript ja ESLint | Läpäisty |
-| Vitest | 8/8 |
-| PostgreSQL 18.7 | 1/1 integraatiosarja, mukaan lukien omistajuus, GRANT ja RLS, kaksi samanaikaista tallentajaa, PostgreSQL-revisiot ja kadonneen vastauksen uudelleenyritys |
-| Playwright Chromium 156 | 5/5, mukaan lukien mobiilinäkymä, QR, Code 128, OCR offline, offline-jono uudelleenlatauksen yli, Realtime-päivitys testipalvelimelta ja Excel-lataus |
+| Vitest | 10/10. Jonon korjaus ja peruminen, lukittu lähetys sekä täsmällinen Excelin solukartta ja tekstimuoto |
+| PostgreSQL 18.7 | 1/1 integraatiosarja, mukaan lukien omistajuus, GRANT ja RLS, kaksi samanaikaista tallentajaa, PostgreSQL-revisiot, arkistoinnin jälkeinen koodisynkronointi ja kadonneen vastauksen uudelleenyritys |
+| Playwright Chromium 156 | 9/9. Lisäksi offline-jonon korjaus ja peruminen, arkistointi lukutilassa, Excel-ilmoituksen kohdistus, natiivin ja digitaalisen zoomauksen valinta sekä Service Workerin scope ja naapurisovelluksen välimuisti |
 | Tuotantomoodin build | Läpäisty testikonfiguraatiolla |
 | npm audit | 0 tunnettua haavoittuvuutta käytetyllä lukitustiedostolla |
 

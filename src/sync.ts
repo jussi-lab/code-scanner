@@ -1,5 +1,5 @@
 import type { RealtimeChannel, SupabaseClient } from '@supabase/supabase-js'
-import { discard, enqueue, integrate, readLocal, recordIssue } from './local'
+import { discard, enqueue, integrate, prepareSubmission, readLocal, recordIssue } from './local'
 import { empty, rowsWithQueue, type Operation, type Snapshot } from './model'
 
 export class Sync {
@@ -9,7 +9,14 @@ export class Sync {
   healthy = false
   busy = false
   error = ''
-  activeScanner = false
+  private scanners: { list?: string }[] = []
+  get activeScanner() { return this.scanners.length > 0 }
+
+  hasActiveScanner(list: string) {
+    return this.healthy && this.connected && navigator.onLine
+      && !this.queue.some(op => op.row.list_id === list)
+      && this.scanners.some(scanner => scanner.list === list)
+  }
   private channel?: RealtimeChannel
   private bus = typeof BroadcastChannel === 'undefined' ? undefined : new BroadcastChannel('code-scanner-local')
   private timer?: number
@@ -28,7 +35,7 @@ export class Sync {
   async start() {
     await this.load()
     if (this.closed) return
-    window.addEventListener('online', this.kick)
+    window.addEventListener('online', this.online)
     window.addEventListener('offline', this.offline)
     window.addEventListener('focus', this.kick)
     this.bus?.addEventListener('message', this.kick)
@@ -36,8 +43,8 @@ export class Sync {
     this.channel = this.api.channel('code-scanner:' + this.user, { config: { private: true } })
       .on('broadcast', { event: 'changed' }, this.kick)
       .on('presence', { event: 'sync' }, () => {
-        this.activeScanner = Object.values(this.channel?.presenceState<{ device: string }>() ?? {})
-          .flat().some(state => state.device === 'phone')
+        this.scanners = Object.values(this.channel?.presenceState<{ device: string; list?: string }>() ?? {})
+          .flat().filter(state => state.device === 'phone')
         this.notify()
       })
       .subscribe(status => {
@@ -47,7 +54,7 @@ export class Sync {
           this.presence()
           this.kick()
         } else {
-          this.activeScanner = false
+          this.scanners = []
         }
         this.notify()
       })
@@ -60,14 +67,14 @@ export class Sync {
   }
 
   private presence() {
-    if (!this.connected || !this.channel) return
-    if (this.scanningList && navigator.maxTouchPoints > 0) void this.channel.track({ device: 'phone' })
+    if (!this.connected || !this.channel || !navigator.onLine) return
+    if (this.scanningList && navigator.maxTouchPoints > 0) void this.channel.track({ device: 'phone', list: this.scanningList })
     else if (navigator.maxTouchPoints > 0) void this.channel.untrack()
   }
 
   close() {
     this.closed = true
-    window.removeEventListener('online', this.kick)
+    window.removeEventListener('online', this.online)
     window.removeEventListener('offline', this.offline)
     window.removeEventListener('focus', this.kick)
     clearInterval(this.timer)
@@ -76,9 +83,14 @@ export class Sync {
     if (this.channel) void this.api.removeChannel(this.channel)
   }
 
+  private online = () => {
+    this.presence()
+    this.kick()
+  }
+
   private offline = () => {
     this.healthy = false
-    this.activeScanner = false
+    this.scanners = []
     this.notify()
   }
 
@@ -150,8 +162,14 @@ export class Sync {
     if (!navigator.onLine || this.closed) return
     const acknowledged: string[] = []
     let hadDuplicate = false
-    for (const operation of this.queue) {
-      if (operation.issue) continue
+    for (const item of this.queue) {
+      if (!navigator.onLine || this.closed) return
+      if (item.issue) continue
+      const operation = await prepareSubmission(this.user, item.id)
+      if (!operation) continue
+      if (this.closed) return
+      this.queue = this.queue.map(queued => queued.id === operation.id ? operation : queued)
+      this.notify()
       const { row } = operation
       const { error } = await this.api.rpc('scanner_code', {
         op_id: operation.id, action: operation.action, target: row.id, parent: row.list_id,

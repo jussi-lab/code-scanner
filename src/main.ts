@@ -2,7 +2,7 @@ import type { Session } from '@supabase/supabase-js'
 import { api, appUrl } from './auth'
 import { Camera } from './camera'
 import { fileHandle, type SaveFileHandle } from './local'
-import { defaults, duplicate, filename, formatTime, ocrCandidates, validate, type Code, type ExportKind, type List, type Settings } from './model'
+import { defaults, duplicate, filename, formatTime, isDraft, ocrCandidates, validate, type Code, type ExportKind, type List, type Settings } from './model'
 import { translator, type Key } from './strings'
 import { Sync } from './sync'
 import { app, header, dialog, button, html, paint, say, clearFeedback, openDialog, formError } from './ui'
@@ -73,12 +73,15 @@ function render() {
     return
   }
   const list = selected()
+  const notice = dialog.querySelector<HTMLElement>('[data-export-notice]')
+  if (dialog.open && notice && list) renderExportNotice(notice, sync, list)
   if (camera) {
     if (list && !list.archived_at) {
       paintCamera(list)
       return
     }
     exitCamera()
+    if (list?.archived_at) publish('archiveWhileScanning', 'warn')
   }
   if (list) renderList(list)
   else renderHome(sync.snapshot.lists)
@@ -189,7 +192,8 @@ function conflicts() {
 
 function renderList(list: List) {
   const items = rows(list)
-  const isPending = (row: Code) => sync?.queue.some(op => op.row.id === row.id)
+  const pendingFor = (row: Code) => sync?.queue.find(op => op.row.id === row.id)
+  const locked = (row: Code) => !isDraft(pendingFor(row)) && Boolean(list.archived_at || pendingFor(row))
   paint(app, `<div class="back">${button('← ' + t('lists'), 'home', 'quiet')}</div>
     <div class="page-title"><div><h1>${html(list.name)}</h1>
     <p class="muted">${t(list.code_type)} · ${t(list.scan_method)}${list.archived_at ? ' · ' + t('archived') : ''}</p></div>
@@ -206,10 +210,10 @@ function renderList(list: List) {
     <section class="panel results"><h2>${t('codes')}</h2>
     ${items.length ? `<div class="table-wrap"><table><thead><tr><th scope="col">#</th><th scope="col">${t('code')}</th>
       <th scope="col">${t('time')}</th><th scope="col"><span class="sr-only">${t('manage')}</span></th></tr></thead><tbody>
-      ${items.map((row, i) => `<tr><td>${i + 1}</td><td class="code-value">${html(row.code)}${isPending(row) ? `<small>${t('pendingCount')}</small>` : ''}</td>
+      ${items.map((row, i) => `<tr><td>${i + 1}</td><td class="code-value">${html(row.code)}${pendingFor(row) ? `<small>${t('pendingCount')}</small>` : ''}</td>
         <td>${formatTime(row.scanned_at)}</td><td><div class="row-actions">
-        ${button(t('edit'), 'edit:' + row.id, 'quiet', Boolean(isPending(row) || list.archived_at))}
-        ${button(t('delete'), 'deleteCode:' + row.id, 'quiet danger', Boolean(isPending(row) || list.archived_at))}
+        ${button(t('edit'), 'edit:' + row.id, 'quiet', locked(row))}
+        ${button(t('delete'), 'deleteCode:' + row.id, 'quiet danger', locked(row))}
         </div></td></tr>`).join('')}</tbody></table></div>` : `<p class="muted">${t('emptyCodes')}</p>`}</section>`)
 }
 
@@ -303,6 +307,11 @@ function pulse() {
 async function storeCode(list: List, code: string, existing?: Code, captured = new Date().toISOString()) {
   const state = sync
   if (!state || working) return false
+  if (state.snapshot.lists.find(item => item.id === list.id)?.archived_at &&
+      !isDraft(state.queue.find(op => op.row.id === existing?.id))) {
+    if (dialog.open) formError(t('archiveWhileScanning'))
+    return false
+  }
   const row: Code = {
     id: existing?.id ?? crypto.randomUUID(), list_id: list.id, code, normalized_code: code,
     scanned_at: existing?.scanned_at ?? captured, updated_at: new Date().toISOString(),
@@ -454,14 +463,21 @@ type FilePicker = (options: {
 const picker = (window as Window & { showSaveFilePicker?: FilePicker }).showSaveFilePicker
 const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 
+function renderExportNotice(element: HTMLElement, state: Sync, list: List) {
+  const scanner = state.hasActiveScanner(list.id)
+  element.classList.toggle('export-warning', !scanner)
+  element.textContent = t(scanner ? 'exportScannerActive' : 'exportWarning')
+}
+
 async function exportDialog(list: List) {
   const state = sync!
   const existing = picker ? await fileHandle(state.user, list.id).catch(() => undefined) : undefined
   if (state !== sync || list.id !== listId) return
-  openDialog(t('export'), `<p class="export-warning">${t('exportWarning')}</p>
+  openDialog(t('export'), `<p data-export-notice></p>
     ${!state.healthy || state.queue.some(op => op.row.list_id === list.id) ? `<p>${t('exportLocal')}</p>` : ''}
     <div class="actions">${cancel()}${picker ? `${existing ? button(t('updateFile'), 'exportUpdate', 'secondary') : ''}
       ${button(t('saveAs'), 'exportSave', 'primary')}` : ''}${button(t('download'), 'exportDownload', picker ? 'secondary' : 'primary')}</div>`)
+  renderExportNotice(dialog.querySelector<HTMLElement>('[data-export-notice]')!, state, list)
   dialog.querySelectorAll<HTMLButtonElement>('[data-action^=export]').forEach(control => {
     control.onclick = event => {
       event.stopPropagation()
@@ -595,10 +611,14 @@ document.addEventListener('click', event => {
   if (action === 'export') void exportDialog(list)
 
   const row = id ? rows(list).find(code => code.id === id) : undefined
-  if (!row || list.archived_at) return
+  if (!row || (list.archived_at && !isDraft(state.queue.find(op => op.row.id === row.id)))) return
   if (action === 'edit') codeDialog(list, { row })
   if (action === 'deleteCode') ask('delete', 'codeDelete', async () => {
     try {
+      if (selected()?.archived_at && !isDraft(state.queue.find(op => op.row.id === row.id))) {
+        formError(t('archiveWhileScanning'))
+        return false
+      }
       const result = await state.put({
         id: crypto.randomUUID(), row: { ...row, updated_at: new Date().toISOString() },
         action: 'delete', expected: row.updated_at,
@@ -654,5 +674,5 @@ if (api) {
 } else render()
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  void navigator.serviceWorker.register(import.meta.env.BASE_URL + 'sw.js').catch(() => undefined)
+  void navigator.serviceWorker.register(import.meta.env.BASE_URL + 'sw.js', { scope: import.meta.env.BASE_URL }).catch(() => undefined)
 }

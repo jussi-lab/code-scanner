@@ -12,6 +12,9 @@ export class Camera {
   private decode?: (canvas: HTMLCanvasElement) => string | null
   private zoom = 1
   private nativeZoom?: Controls['zoom']
+  private digitalZoom = 1
+  private constraints: Record<string, number | boolean | string> = {}
+  private zoomTask = Promise.resolve()
   private torch = false
   private last: string | null = null
   private misses = 0
@@ -30,7 +33,11 @@ export class Camera {
     this.zoomInput.oninput = () => {
       this.zoom = Number(this.zoomInput.value)
       localStorage.setItem('code-scanner-zoom', String(this.zoom))
-      void this.applyZoom()
+      const generation = this.generation
+      const requested = this.zoom
+      this.zoomTask = this.zoomTask.then(async () => {
+        if (generation === this.generation && requested === this.zoom) await this.applyZoom(requested, generation)
+      })
     }
     this.torchButton.onclick = () => void this.toggleTorch()
     this.switchButton.onclick = () => void this.switchCamera()
@@ -39,6 +46,7 @@ export class Camera {
   async start() {
     this.stopVideo()
     const generation = this.generation
+    this.zoomInput.disabled = true
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('insecureCamera')
       this.status('cameraStarting')
@@ -57,6 +65,8 @@ export class Camera {
       const track = stream.getVideoTracks()[0]
       const caps: Controls = track.getCapabilities?.() ?? {}
       this.nativeZoom = caps.zoom
+      this.constraints = {}
+      this.setDigitalZoom(1)
       this.torch = false
       this.torchButton.setAttribute('aria-pressed', 'false')
       this.torchButton.hidden = !caps.torch
@@ -66,8 +76,9 @@ export class Camera {
       this.zoomInput.value = String(this.zoom)
       this.zoom = Number(this.zoomInput.value)
       if (caps.focusMode?.includes('continuous')) await this.constrain({ focusMode: 'continuous' })
-      await this.applyZoom()
+      await this.applyZoom(this.zoom, generation)
       if (generation !== this.generation) return
+      this.zoomInput.disabled = false
       if (this.method !== 'ocr') this.decode = (await import('./decoder')).decoder(this.method === 'qr')
       if (generation !== this.generation) return
       track.addEventListener('ended', () => {
@@ -102,31 +113,60 @@ export class Camera {
   private async constrain(options: Record<string, number | boolean | string>) {
     const track = this.stream?.getVideoTracks()[0]
     if (!track) return false
+    const constraints = { ...this.constraints, ...options }
     try {
-      await track.applyConstraints({ advanced: [options as MediaTrackConstraintSet] })
+      await track.applyConstraints({ advanced: [constraints as MediaTrackConstraintSet] })
+      if (track !== this.stream?.getVideoTracks()[0]) return false
+      this.constraints = constraints
       return true
     } catch {
       return false
     }
   }
 
-  private async applyZoom() {
-    this.video.style.transform = 'none'
-    if (this.nativeZoom && await this.constrain({ zoom: this.zoom })) return
-    this.nativeZoom = undefined
-    this.zoomInput.min = '1'
-    this.zoomInput.max = '4'
-    this.zoomInput.step = '0.1'
-    this.zoom = Math.min(4, this.zoom)
-    this.zoomInput.value = String(this.zoom)
-    this.video.style.transform = `scale(${this.zoom})`
+  private async applyZoom(requested: number, generation: number) {
+    const track = this.stream?.getVideoTracks()[0]
+    if (!track) return
+    const reported = () => (track.getSettings() as MediaTrackSettings & { zoom?: number }).zoom
+    let hardware = reported() ?? 1
+    if (this.nativeZoom) {
+      const applied = await this.constrain({ zoom: requested })
+      if (generation !== this.generation) return
+      const actual = reported()
+      if (applied && actual !== undefined && Math.abs(actual - requested) <= 0.05) {
+        this.setDigitalZoom(1)
+        return
+      }
+      // Optional advanced constraints may resolve while being ignored.
+      // Return the hardware to its baseline before applying a digital crop.
+      await this.constrain({ zoom: this.nativeZoom.min })
+      if (generation !== this.generation) return
+      hardware = reported() ?? 1
+      this.nativeZoom = undefined
+      this.zoomInput.min = '1'
+      this.zoomInput.max = '4'
+      this.zoomInput.step = '0.1'
+      this.zoomInput.value = String(this.zoom)
+      this.zoom = Number(this.zoomInput.value)
+    }
+    this.setDigitalZoom(Math.max(1, Math.min(4, requested) / hardware))
+  }
+
+  private setDigitalZoom(scale: number) {
+    this.digitalZoom = Math.min(4, scale)
+    this.video.style.transform = this.digitalZoom === 1 ? 'none' : 'scale(' + this.digitalZoom + ')'
   }
 
   private async toggleTorch() {
-    if (await this.constrain({ torch: !this.torch })) {
-      this.torch = !this.torch
-      this.torchButton.setAttribute('aria-pressed', String(this.torch))
-    }
+    const generation = this.generation
+    this.zoomTask = this.zoomTask.then(async () => {
+      if (generation !== this.generation) return
+      if (await this.constrain({ torch: !this.torch }) && generation === this.generation) {
+        this.torch = !this.torch
+        this.torchButton.setAttribute('aria-pressed', String(this.torch))
+      }
+    })
+    await this.zoomTask
   }
 
   private crop() {
@@ -134,7 +174,7 @@ export class Camera {
     const frame = this.frame.getBoundingClientRect()
     const videoRect = this.video.getBoundingClientRect()
     const scale = Math.max(clientWidth / videoWidth, clientHeight / videoHeight)
-      * (this.nativeZoom ? 1 : this.zoom)
+      * this.digitalZoom
     const width = Math.round(frame.width / scale)
     const height = Math.round(frame.height / scale)
     const centerX = frame.left + frame.width / 2 - (videoRect.left + videoRect.width / 2)

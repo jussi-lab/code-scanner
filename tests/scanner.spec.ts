@@ -58,6 +58,19 @@ async function syntheticCamera(context: BrowserContext) {
       }
       const stream = canvas.captureStream(10)
       const track = stream.getVideoTracks()[0] as CanvasCaptureMediaStreamTrack
+      const zoom = sessionStorage.getItem('camera-zoom')
+      if (zoom) {
+        let actual = 1
+        Object.defineProperties(track, {
+          getCapabilities: { value: () => ({ zoom: { min: 1, max: 3, step: 0.1 } }) },
+          getSettings: { value: () => ({ zoom: actual }) },
+          applyConstraints: {
+            value: async (constraints: { advanced: { zoom?: number }[] }) => {
+              if (zoom === 'native' && constraints.advanced[0].zoom !== undefined) actual = constraints.advanced[0].zoom
+            },
+          },
+        })
+      }
       track.requestFrame()
       const id = window.setInterval(() => {
         if (track.readyState === 'ended') window.clearInterval(id)
@@ -247,4 +260,121 @@ test('preserves a queued code if another device deletes the list', async ({ brow
     expect(fixture.lists).toHaveLength(0)
     expect(fixture.codes).toHaveLength(0)
   } finally { await other.close() }
+})
+
+test('corrects and cancels offline additions, then delivers retained codes to an archived list', async ({ browser, page, context }) => {
+  const fixture = new SupabaseFixture()
+  await fixture.attach(context)
+  const other = await browser.newContext()
+  await fixture.attach(other)
+  const device = await other.newPage()
+  try {
+    await login(page)
+    await login(device)
+    await newList(page, 'Arkistointi offline')
+    await page.getByRole('button', { name: 'Arkistointi offline' }).click()
+    await device.getByRole('button', { name: 'Arkistointi offline' }).click()
+    await other.setOffline(true)
+    await manual(device, '00001234')
+    await manual(device, 'TO-CANCEL')
+    await device.getByRole('row').filter({ hasText: '00001234' }).getByRole('button', { name: 'Muokkaa' }).click()
+    await device.getByLabel('Koodi', { exact: true }).fill('00004567')
+    await device.getByRole('button', { name: 'Tallenna', exact: true }).click()
+    await device.getByRole('row').filter({ hasText: 'TO-CANCEL' }).getByRole('button', { name: 'Poista' }).click()
+    await device.getByRole('dialog').getByRole('button', { name: 'Poista' }).click()
+    await expect(device.locator('.syncbar')).toContainText('Synkronoimatta 1')
+    expect(fixture.writes).toBe(0)
+    await page.getByRole('button', { name: 'Arkistoi', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Avaa uudelleen' })).toBeVisible()
+    await other.setOffline(false)
+    await expect(page.getByRole('cell', { name: '00004567', exact: true })).toBeVisible()
+    await expect(device.getByRole('button', { name: 'Avaa kamera' })).toBeDisabled()
+    expect(fixture.codes.map(code => code.code)).toEqual(['00004567'])
+    expect(fixture.writes).toBe(1)
+  } finally { await other.close() }
+})
+
+test('targets the Excel notice by list presence and stops live scanning on archive', async ({ browser, page, context }) => {
+  const fixture = new SupabaseFixture()
+  await fixture.attach(context)
+  const phone = await browser.newContext(devices['iPhone 13'])
+  await fixture.attach(phone)
+  await syntheticCamera(phone)
+  const device = await phone.newPage()
+  try {
+    await login(page)
+    await login(device)
+    await newList(page, 'Aktiivinen luku', 'ocr')
+    await newList(page, 'Toinen lista')
+    await device.evaluate(() => sessionStorage.setItem('camera-label', 'ocr'))
+    await device.getByRole('button', { name: 'Aktiivinen luku' }).click()
+    await device.getByRole('button', { name: 'Avaa kamera' }).click()
+    await expect(device.getByRole('button', { name: 'Tunnista teksti' })).toBeEnabled()
+    await expect(page.locator('.syncbar .phone')).toBeVisible()
+    await page.getByRole('button', { name: 'Toinen lista' }).click()
+    await page.getByRole('button', { name: 'Excel-vienti' }).click()
+    await expect(page.locator('[data-export-notice]')).toHaveClass('export-warning')
+    await page.getByRole('button', { name: 'Peruuta' }).click()
+    await page.getByRole('button', { name: '← Listat' }).click()
+    await page.getByRole('button', { name: 'Aktiivinen luku' }).click()
+    await page.getByRole('button', { name: 'Excel-vienti' }).click()
+    await expect(page.locator('[data-export-notice]')).toContainText('voi vielä olla synkronoimattomia koodeja')
+    await expect(page.locator('[data-export-notice]')).not.toHaveClass('export-warning')
+    await page.getByRole('button', { name: 'Peruuta' }).click()
+    await page.getByRole('button', { name: 'Arkistoi', exact: true }).click()
+    await expect(device.locator('video')).toHaveCount(0)
+    await expect(device.locator('#feedback')).toContainText('Lista arkistoitiin')
+    await expect(device.getByRole('button', { name: 'Avaa kamera' })).toBeDisabled()
+    await expect(page.locator('.syncbar .phone')).toHaveCount(0)
+  } finally { await phone.close() }
+})
+
+test('verifies native zoom and uses digital zoom when hardware ignores constraints', async ({ page, context }) => {
+  const fixture = new SupabaseFixture()
+  await fixture.attach(context)
+  await syntheticCamera(context)
+  await login(page)
+  await newList(page, 'Zoom', 'ocr')
+  await page.getByRole('button', { name: 'Zoom', exact: true }).click()
+  for (const mode of ['native', 'ignored']) {
+    await page.evaluate(value => {
+      sessionStorage.setItem('camera-label', 'ocr')
+      sessionStorage.setItem('camera-zoom', value)
+      localStorage.setItem('code-scanner-zoom', '1')
+    }, mode)
+    await page.getByRole('button', { name: 'Avaa kamera' }).click()
+    await expect(page.getByRole('button', { name: 'Tunnista teksti' })).toBeEnabled()
+    await page.locator('#zoom').fill('2')
+    const readZoom = () => page.locator('video').evaluate(video => {
+      const media = video as HTMLVideoElement
+      const settings = (media.srcObject as MediaStream).getVideoTracks()[0].getSettings()
+      return { hardware: (settings as MediaTrackSettings & { zoom: number }).zoom, digital: media.style.transform }
+    })
+    await expect.poll(readZoom).toEqual(mode === 'native'
+      ? { hardware: 2, digital: 'none' } : { hardware: 1, digital: 'scale(2)' })
+    await page.getByRole('button', { name: '← Zoom' }).click()
+  }
+})
+
+test('limits the worker to Code Scanner and leaves sibling cache storage intact', async ({ context, page }) => {
+  const fixture = new SupabaseFixture()
+  await fixture.attach(context)
+  await page.goto(path + 'manifest.webmanifest')
+  await page.evaluate(async () => {
+    const cache = await caches.open('another-application:fixture')
+    await cache.put('/sibling-only', new Response('untouched'))
+  })
+  await login(page)
+  const result = await page.evaluate(async () => {
+    const worker = await navigator.serviceWorker.ready
+    const sibling = await caches.open('another-application:fixture')
+    return {
+      scope: new URL(worker.scope).pathname,
+      sibling: await (await sibling.match('/sibling-only'))?.text(),
+      cacheNames: await caches.keys(),
+      outside: Boolean(await navigator.serviceWorker.getRegistration('/sibling-only')),
+    }
+  })
+  expect(result).toMatchObject({ scope: '/code-scanner/', sibling: 'untouched', outside: false })
+  expect(result.cacheNames.filter(name => name.startsWith('code-scanner:'))).toHaveLength(1)
 })

@@ -48,6 +48,11 @@ export interface Operation {
   row: Code
   expected: string | null
   issue?: string
+  submitted?: boolean
+}
+
+export function isDraft(operation: Operation | undefined) {
+  return operation?.action === 'add' && operation.submitted === false && !operation.issue
 }
 
 export const empty: Snapshot = { lists: [], codes: [], settings: null }

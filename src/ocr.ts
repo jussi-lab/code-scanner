@@ -10,6 +10,7 @@ export class TextScanner {
       corePath: new URL('tesseract-core-lstm.wasm.js', base).href,
       langPath: base.href,
       workerBlobURL: false,
+      cachePath: 'code-scanner-ocr',
     }).then(async worker => {
       await worker.setParameters({ tessedit_pageseg_mode: PSM.SPARSE_TEXT })
       return worker
