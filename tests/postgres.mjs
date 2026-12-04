@@ -56,7 +56,7 @@ test('migration on PostgreSQL: ownership, private notifications, durable retries
     await Promise.all([asUser(a, owner), asUser(b, owner), asUser(c, stranger)])
 
     const { rows: [{ id: list }] } = await a.query("insert into lists(name,code_type,scan_method) values ('Device labels','mac','qr') returning id")
-    const { rows: [{ id: another }] } = await a.query("insert into lists(name,code_type,scan_method) values ('Another list','mac','barcode') returning id")
+    const { rows: [{ id: another }] } = await a.query("insert into lists(name,code_type,scan_method) values ('Existing OCR list','mac','ocr') returning id")
     await b.query('reset role')
     await b.query('set role anon')
     for (const table of ['lists', 'codes', 'user_settings', 'code_operations']) {
@@ -85,6 +85,9 @@ test('migration on PostgreSQL: ownership, private notifications, durable retries
     await b.query('rollback')
     await write(a, operations[0], 'add', ids[0], list, '7cd9.f40a.4656')
     await write(a, randomUUID(), 'add', randomUUID(), another, '7CD9F40A4656')
+    const { rows: [legacy] } = await a.query(
+      'select l.scan_method, c.code from lists l join codes c on c.list_id = l.id where l.id = $1', [another])
+    assert.deepEqual(legacy, { scan_method: 'ocr', code: '7C:D9:F4:0A:46:56' })
     const { rows: [original] } = await a.query('select * from codes where list_id = $1', [list])
     assert.equal(original.code, '7C:D9:F4:0A:46:56')
     assert.equal(original.scanned_at.toISOString(), captured)

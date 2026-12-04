@@ -1,5 +1,7 @@
 export type Kind = 'imei' | 'mac' | 'serial' | 'general'
-export type Method = 'qr' | 'barcode' | 'ocr'
+export type CameraMethod = 'qr' | 'barcode'
+// Existing lists retain their stored method and can be used manually.
+export type Method = CameraMethod | 'ocr'
 
 export type ExportKind = 'file' | 'download'
 
@@ -112,11 +114,4 @@ export function rowsWithQueue(snapshot: Snapshot, queue: Operation[]) {
 export function duplicate(rows: Code[], candidate: Code) {
   return rows.some(row => row.list_id === candidate.list_id
     && row.code === candidate.code && row.id !== candidate.id)
-}
-
-export function ocrCandidates(kind: Kind, text: string) {
-  const complete = kind === 'imei' ? /[0-9OISB]{15}/gi
-    : kind === 'mac' ? /(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}|(?:[0-9a-f]{4}\.){2}[0-9a-f]{4}|[0-9a-f]{12}/gi
-      : /[^\s]+/g
-  return [...new Set(text.match(complete) ?? text.trim().split(/\s+/))].filter(Boolean)
 }

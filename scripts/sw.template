@@ -7,10 +7,31 @@ self.addEventListener('install', event => {
   event.waitUntil(caches.open(name).then(cache => cache.addAll(shell.map(file => new URL(file, scope)))))
 })
 
+function removeLegacyLanguageCache() {
+  return new Promise(resolve => {
+    // The old dependency shared this database with other apps on the origin.
+    const request = indexedDB.open('keyval-store')
+    request.onupgradeneeded = () => request.transaction.abort()
+    request.onerror = () => resolve()
+    request.onsuccess = () => {
+      const db = request.result
+      if (!db.objectStoreNames.contains('keyval')) {
+        db.close()
+        resolve()
+        return
+      }
+      const transaction = db.transaction('keyval', 'readwrite')
+      transaction.oncomplete = transaction.onabort = () => { db.close(); resolve() }
+      transaction.objectStore('keyval').delete('code-scanner-ocr/eng.traineddata')
+    }
+  })
+}
+
 self.addEventListener('activate', event => {
-  event.waitUntil(caches.keys().then(keys => Promise.all(keys
+  const removeOldShells = caches.keys().then(keys => Promise.all(keys
     .filter(key => key.startsWith(prefix) && key !== name)
-    .map(key => caches.delete(key)))).then(() => self.clients.claim()))
+    .map(key => caches.delete(key))))
+  event.waitUntil(Promise.all([removeOldShells, removeLegacyLanguageCache().catch(() => undefined)]).then(() => self.clients.claim()))
 })
 
 self.addEventListener('fetch', event => {
@@ -20,7 +41,7 @@ self.addEventListener('fetch', event => {
   if (event.request.mode === 'navigate' && (path === '' || path === 'index.html')) {
     event.respondWith(caches.open(name).then(async cache =>
       await cache.match(new URL('index.html', scope)) ?? fetch(event.request)))
-  } else if (shell.includes(path) || path.startsWith('ocr/')) {
+  } else if (shell.includes(path)) {
     event.respondWith(caches.open(name).then(async cache => {
       const existing = await cache.match(event.request)
       if (existing) return existing

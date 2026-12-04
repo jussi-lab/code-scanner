@@ -15,7 +15,7 @@ npm run build
 
 PostgreSQL-testille tarvitaan tyhjä paikallinen `scanner_test`-tietokanta erillisessä testiklusterissa. Aseta tarvittaessa `SCANNER_TEST_DATABASE_URL` paikalliselle osoitteelle. GitHub Actions käynnistää tyhjän PostgreSQL 18 -palvelun. Testi ajaa versionhallinnan migraation oikealla PostgreSQL:llä ja testaa rinnakkaiset transaktiot kahdella yhteydellä. Supabasen Auth- ja Realtime-skeemat korvataan pienillä testivastineilla.
 
-Playwright rakentaa ja avaa tuotantotyyppisen testiversion. Se simuloi Supabasen HTTP- ja WebSocket-rajapintoja sekä kameran kuvaa. Synteettinen QR- ja Code 128 -syöte kulkee selaimessa oikean kamerarajauksen ja ZXing-dekooderin läpi. OCR:n tunnistus käyttää oikeaa Tesseract.js:ää ja paikallisia OCR-tiedostoja. Testit eivät tarvitse Supabase-tuotantotunnuksia. Selaindokumentin tuotantobuild tarvitsee oikeat julkiset asetukset. Valmiin Chromiumin polun voi antaa `SCANNER_CHROMIUM`-muuttujalla.
+Playwright rakentaa ja avaa tuotantotyyppisen testiversion. Se simuloi Supabasen HTTP- ja WebSocket-rajapintoja sekä kameran kuvaa. Synteettinen QR- ja Code 128 -syöte kulkee selaimessa oikean kamerarajauksen ja ZXing-dekooderin läpi. Testit eivät tarvitse Supabase-tuotantotunnuksia. Selaindokumentin tuotantobuild tarvitsee oikeat julkiset asetukset. Valmiin Chromiumin polun voi antaa `SCANNER_CHROMIUM`-muuttujalla.
 
 ## Hyväksymistestaus fyysisillä laitteilla
 
@@ -25,9 +25,9 @@ Merkitse jokaisesta testistä päivämäärä, käyttöjärjestelmä- ja selainv
 |---|---|---|
 | iPhone Safari | Kirjautuminen, kameran takakamera, kameraoikeuksien epääminen ja palautus, kameran vaihto | Kamera toimii HTTPS:llä, kielto antaa ymmärrettävän ohjeen ja poistuminen sammuttaa kameran |
 | iPhone Safari | QR, Code 128, Code 39, EAN-13, EAN-8, UPC-A, UPC-E, ITF ja useita etikettejä peräkkäin | Jokainen tuettu etiketti luetaan omassa lukutilassaan, paikallaan pysyvä koodi aiheuttaa yhden yrityksen ja eri koodi tallentuu ilman tarpeetonta odotusta |
-| iPhone Safari ja asennettu PWA | OCR, O/0 ja muut epävarmat merkit, kuva-alue sekä tarkennus läheltä ja kaukaa | Tulos on muokattavissa, tallennus vaatii vahvistuksen ja kamera tarkentaa laitteen tuen mukaan |
+| iPhone Safari ja asennettu PWA | Aiemmin OCR-menetelmällä luotu lista | Lista näkyy manuaalisena listana. Koodeja voi lisätä käsin, muokata ja viedä Exceliin |
 | iPhone Safari ja asennettu PWA | Zoomaus, valo, pysty- ja vaakasuunta | Lukualuerajaus vastaa kuvaa, zoomaus säilyy lukukerran ajan ja valopainike näkyy kameran tuen mukaan |
-| Asennettu iPhone PWA | Safarin **Jaa → Lisää Koti-valikkoon**, käynnistys, lentotila ja sulkeminen | Sovellus käynnistyy kotinäytöltä. Aiemmin ladattu lista ja OCR toimivat offline. Koodi jää jonoon sulkemisen jälkeen ja siirtyy tietokoneelle yhteyden palauduttua |
+| Asennettu iPhone PWA | Safarin **Jaa → Lisää Koti-valikkoon**, käynnistys, lentotila ja sulkeminen | Sovellus käynnistyy kotinäytöltä. Aiemmin ladattu lista ja QR- tai viivakoodiluku toimivat offline. Koodi jää jonoon sulkemisen jälkeen ja siirtyy tietokoneelle yhteyden palauduttua |
 | Windows Chrome | Sama tunnus, lista, asetukset, koodin muokkaus ja poisto rinnakkain iPhonen kanssa | Tieto päivittyy molempiin ilman sivun päivitystä. Saman koodin samanaikainen syöttö jättää yhden rivin ja alkuperäisen ajan |
 | Windows Edge | Vie Exceliin, valitse tiedosto, muuta listaa ja päivitä sama tiedosto | Sovellus näyttää erikseen latauksen ja vahvistetun tallennuksen. Tiedoston aiempi versio ilmoitetaan vanhentuneeksi |
 | Microsoft Excel Windowsissa | Avaa tiedosto, jossa on etunollia, pitkiä lukuja, alku `=` ja MAC-osoitteita | Nimi on A1:ssä, rivi 2 tyhjä, otsikot rivillä 3 ja vain neljä saraketta. Koodit ovat tekstiä ja kellonaika on Helsinki-ajassa |
@@ -51,3 +51,7 @@ Merkitse jokaisesta testistä päivämäärä, käyttöjärjestelmä- ja selainv
 Testissä odotettiin, että Realtime-palvelun Broadcast-replikointi oli käynnistynyt. Sovelluksen säännöllinen tilannekuvahaku kattaa käynnistyksessä tai yhteyskatkossa väliin jääneet ilmoitukset.
 
 Tuotannon Supabase Auth -kirjautuminen, projektin Realtime-asetukset, Pages-julkaisu, fyysiset kamerat, iPhonen kotinäyttöasennus, Microsoft Excel ja selaimen suora tiedostoonkirjoitus odottavat hyväksymistestausta.
+
+## Versio 1.0.2
+
+Selainkoe kattaa aiemmin luodun OCR-listan avaamisen, nimen ja koodin muokkaamisen, manuaalisen lisäyksen ja Excel-viennin. QR- ja viivakoodiluku testataan edelleen kameravideon testisyötteillä. Service Worker -testi varmistaa vanhan sovellusvälimuistin ja oman kielidata-avaimen poistumisen sekä muiden sovellusten tallennusten säilymisen.

@@ -1,5 +1,4 @@
-import type { Method } from './model'
-import type { TextScanner } from './ocr'
+import type { CameraMethod } from './model'
 
 type Controls = MediaTrackCapabilities & { zoom?: { min: number; max: number; step: number }; torch?: boolean; focusMode?: string[] }
 
@@ -21,10 +20,9 @@ export class Camera {
   private busy = false
   private generation = 0
   private closed = false
-  private textScanner?: TextScanner
 
   constructor(
-    private video: HTMLVideoElement, private frame: HTMLElement, private method: Method,
+    private video: HTMLVideoElement, private frame: HTMLElement, private method: CameraMethod,
     private zoomInput: HTMLInputElement, private torchButton: HTMLButtonElement, private switchButton: HTMLButtonElement,
     private blocked: () => boolean, private found: (text: string) => Promise<void>,
     private status: (key: string) => void, private running: (active: boolean) => void,
@@ -79,7 +77,7 @@ export class Camera {
       await this.applyZoom(this.zoom, generation)
       if (generation !== this.generation) return
       this.zoomInput.disabled = false
-      if (this.method !== 'ocr') this.decode = (await import('./decoder')).decoder(this.method === 'qr')
+      this.decode = (await import('./decoder')).decoder(this.method === 'qr')
       if (generation !== this.generation) return
       track.addEventListener('ended', () => {
         if (generation === this.generation) {
@@ -89,7 +87,7 @@ export class Camera {
       }, { once: true })
       this.status('')
       this.running(true)
-      if (this.method !== 'ocr') this.timer = window.setInterval(() => void this.tick(), 140)
+      this.timer = window.setInterval(() => void this.tick(), 140)
     } catch (error) {
       if (generation !== this.generation) return
       this.stopVideo()
@@ -180,7 +178,7 @@ export class Camera {
     const centerX = frame.left + frame.width / 2 - (videoRect.left + videoRect.width / 2)
     const centerY = frame.top + frame.height / 2 - (videoRect.top + videoRect.height / 2)
     if (!width || !height || !Number.isFinite(width + height)) return null
-    const outputScale = Math.min(1, (this.method === 'ocr' ? 1600 : 960) / width)
+    const outputScale = Math.min(1, 960 / width)
     this.canvas.width = Math.max(1, Math.round(width * outputScale))
     this.canvas.height = Math.max(1, Math.round(height * outputScale))
     const context = this.canvas.getContext('2d', { willReadFrequently: true })!
@@ -206,28 +204,6 @@ export class Camera {
     try { await this.found(value) } finally { this.busy = false }
   }
 
-  async capture() {
-    if (this.busy || this.blocked() || this.video.readyState < 2) return
-    const canvas = this.crop()
-    if (!canvas) return
-    const generation = this.generation
-    this.busy = true
-    this.status('ocrLoading')
-    try {
-      const { TextScanner } = await import('./ocr')
-      if (generation !== this.generation) return
-      this.textScanner ??= new TextScanner()
-      const text = await this.textScanner.recognize(canvas)
-      if (generation !== this.generation) return
-      this.status(text.trim() ? '' : 'ocrEmpty')
-      if (text.trim()) await this.found(text)
-    } catch {
-      if (generation === this.generation) this.status('ocrUnavailable')
-    } finally {
-      this.busy = false
-    }
-  }
-
   private stopVideo() {
     this.generation++
     clearInterval(this.timer)
@@ -240,6 +216,5 @@ export class Camera {
   close() {
     this.closed = true
     this.stopVideo()
-    this.textScanner?.close()
   }
 }

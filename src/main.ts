@@ -2,7 +2,7 @@ import type { Session } from '@supabase/supabase-js'
 import { api, appUrl } from './auth'
 import { Camera } from './camera'
 import { fileHandle, type SaveFileHandle } from './local'
-import { defaults, duplicate, filename, formatTime, isDraft, ocrCandidates, validate, type Code, type ExportKind, type List, type Settings } from './model'
+import { defaults, duplicate, filename, formatTime, isDraft, validate, type Code, type ExportKind, type List, type Method, type Settings } from './model'
 import { translator, type Key } from './strings'
 import { Sync } from './sync'
 import { app, header, dialog, button, html, paint, say, clearFeedback, openDialog, formError } from './ui'
@@ -21,7 +21,8 @@ let recovery = false
 let working = false
 
 const kinds = ['imei', 'serial', 'mac', 'general'] as const
-const methods = ['qr', 'barcode', 'ocr'] as const
+const methods = ['qr', 'barcode'] as const
+const methodLabel = (method: Method) => t(method === 'ocr' ? 'manualOnly' : method)
 const cancel = () => button(t('cancel'), 'close', 'secondary')
 const actions = (submit: Key = 'save') =>
   `<div class="actions">${cancel()}<button class="primary" type="submit">${t(submit)}</button></div>`
@@ -175,7 +176,7 @@ function renderHome(lists: List[]) {
             <span id="list-open-${list.id}">${t('open')} <span aria-hidden="true">→</span></span>
           </button>
         </div>
-        <p class="muted">${t(list.code_type)} <span aria-hidden="true">·</span> ${t(list.scan_method)}</p>
+        <p class="muted">${t(list.code_type)} <span aria-hidden="true">·</span> ${methodLabel(list.scan_method)}</p>
         <dl><div><dt>${t('count')}</dt><dd>${rows(list).length}</dd></div>
         <div><dt>${t('modified')}</dt><dd>${formatTime(list.updated_at)}</dd></div></dl>
         <p class="export-state">${exportState(list)}</p>
@@ -201,9 +202,9 @@ function renderList(list: List) {
   const locked = (row: Code) => !isDraft(pendingFor(row)) && Boolean(list.archived_at || pendingFor(row))
   paint(app, `<div class="back">${button('← ' + t('lists'), 'home', 'quiet')}</div>
     <div class="page-title"><div><h1>${html(list.name)}</h1>
-    <p class="muted">${t(list.code_type)} · ${t(list.scan_method)}${list.archived_at ? ' · ' + t('archived') : ''}</p></div>
+    <p class="muted">${t(list.code_type)} · ${methodLabel(list.scan_method)}${list.archived_at ? ' · ' + t('archived') : ''}</p></div>
     <div class="toolbar">
-      ${button(t('camera'), 'camera', 'primary', Boolean(list.archived_at))}
+      ${list.scan_method === 'ocr' ? '' : button(t('camera'), 'camera', 'primary', Boolean(list.archived_at))}
       ${button(t('manual'), 'manual', 'secondary', Boolean(list.archived_at))}
       ${button(t('export'), 'export', 'secondary')}
     </div></div>
@@ -223,9 +224,10 @@ function renderList(list: List) {
 }
 
 function startCamera(list: List) {
+  if (list.scan_method === 'ocr') return
   warmFeedback()
   paint(app, `<div class="back">${button('← ' + list.name, 'leaveCamera', 'quiet')}</div>
-    <div class="page-title scanner-title"><div><h1>${t(list.scan_method)}</h1><p class="muted">${html(list.name)}</p></div>
+    <div class="page-title scanner-title"><div><h1>${methodLabel(list.scan_method)}</h1><p class="muted">${html(list.name)}</p></div>
     <strong id="camera-count" class="counter"></strong></div>
     <div class="camera-layout">
       <div class="finder"><video playsinline muted autoplay></video><div class="scan-frame ${list.scan_method}"></div></div>
@@ -233,7 +235,6 @@ function startCamera(list: List) {
         <p id="camera-status" role="status"></p>
         <p class="last-label">${t('last')} <strong id="camera-last" class="code-value">—</strong></p>
         <label class="zoom">${t('zoom')}<input id="zoom" type="range" min="1" max="4" step=".1" value="1"></label>
-        ${list.scan_method === 'ocr' ? button(t('capture'), 'capture', 'primary') : ''}
         ${button(t('manual'), 'manual', 'secondary')}
         <div class="toolbar"><button type="button" class="quiet" id="switch">${t('cameraSwitch')}</button>
         <button type="button" class="quiet" id="torch" aria-pressed="false" hidden>${t('torch')}</button>
@@ -263,8 +264,6 @@ function paintCamera(list: List) {
   app.querySelector('#camera-status')!.textContent = cameraStatus ? t(cameraStatus as Key) : ''
   const restart = app.querySelector<HTMLButtonElement>('[data-action=restartCamera]')!
   restart.hidden = cameraActive || cameraStatus === 'cameraStarting'
-  const capture = app.querySelector<HTMLButtonElement>('[data-action=capture]')
-  if (capture) capture.disabled = !cameraActive || cameraStatus === 'ocrLoading'
 }
 
 function exitCamera() {
@@ -276,15 +275,9 @@ function exitCamera() {
 
 async function fromCamera(list: List, text: string) {
   const captured = new Date().toISOString()
-  if (list.scan_method === 'ocr') {
-    const candidates = ocrCandidates(list.code_type, text)
-    const code = candidates.find(value => !validate(list.code_type, value).issue) ?? candidates[0] ?? text
-    codeDialog(list, { raw: code, candidates, captured })
-  } else {
-    const check = validate(list.code_type, text)
-    if (check.issue) codeDialog(list, { raw: text, captured })
-    else await storeCode(list, check.code, undefined, captured)
-  }
+  const check = validate(list.code_type, text)
+  if (check.issue) codeDialog(list, { raw: text, captured })
+  else await storeCode(list, check.code, undefined, captured)
 }
 
 function warmFeedback() {
@@ -344,21 +337,17 @@ async function storeCode(list: List, code: string, existing?: Code, captured = n
   } finally { working = false }
 }
 
-interface CodeForm { raw?: string; row?: Code; candidates?: string[]; captured?: string }
+interface CodeForm { raw?: string; row?: Code; captured?: string }
 
 function codeDialog(list: List, input: CodeForm = {}) {
-  const title = input.candidates ? 'ocrConfirm' : input.row ? 'edit' : 'manual'
+  const title = input.row ? 'edit' : 'manual'
   const warning = input.raw !== undefined ? validate(list.code_type, input.raw).issue : null
   let overridden = ''
   openDialog(t(title), `
-    ${input.candidates ? `<p class="muted">${t('ocrHint')}</p>
-      ${input.candidates.length > 1 ? `<label>${t('ocrAlternatives')}<select id="ocr-alternative">
-        <option value="">—</option>${input.candidates.map((text, index) => `<option value="${index}">${html(text)}</option>`).join('')}
-      </select></label>` : ''}` : ''}
     <label>${t('code')}<textarea name="code" rows="2" required autofocus spellcheck="false"
       autocapitalize="off" autocomplete="off"></textarea></label>
     <p class="validation" role="alert" ${warning ? '' : 'hidden'}>${warning ? t(warning) : ''}</p>
-    ${actions(input.candidates ? 'confirmSave' : 'save')}`, async data => {
+    ${actions()}`, async data => {
     const raw = String(data.get('code'))
     const alert = dialog.querySelector<HTMLElement>('.validation')!
     const submit = dialog.querySelector<HTMLButtonElement>('[type=submit]')!
@@ -374,14 +363,10 @@ function codeDialog(list: List, input: CodeForm = {}) {
   const retainedCode = input.raw ?? input.row?.code
   field.value = retainedCode ?? ''
   const displayedCode = field.value
-  const choice = dialog.querySelector<HTMLSelectElement>('#ocr-alternative')
-  if (choice) choice.onchange = () => {
-    if (choice.value !== '') field.value = input.candidates![Number(choice.value)]
-  }
   field.oninput = () => {
     overridden = ''
     dialog.querySelector<HTMLElement>('.validation')!.hidden = true
-    dialog.querySelector<HTMLButtonElement>('[type=submit]')!.textContent = t(input.candidates ? 'confirmSave' : 'save')
+    dialog.querySelector<HTMLButtonElement>('[type=submit]')!.textContent = t('save')
   }
   async function saveChecked(raw: string, alert: HTMLElement, submit: HTMLButtonElement) {
     const { issue, code } = validate(list.code_type, raw)
@@ -602,7 +587,6 @@ document.addEventListener('click', event => {
   if (action === 'leaveCamera') { exitCamera(); render() }
   if (action === 'camera' && !list.archived_at) startCamera(list)
   if (action === 'restartCamera') void camera?.start()
-  if (action === 'capture') void camera?.capture()
   if (action === 'manual' && !list.archived_at) { warmFeedback(); codeDialog(list) }
   if (action === 'rename' || action === 'copy') listDialog(action, list)
   if (action === 'archive') void cloud(() => api!.from('lists').update({

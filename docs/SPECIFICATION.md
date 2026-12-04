@@ -116,7 +116,6 @@ Suositeltu tekninen kokonaisuus:
 - Kevyt responsiivinen frontend.
 - Progressive Web App.
 - ZXing tai vastaava tarkoituksenmukainen QR- ja viivakoodikirjasto.
-- Tesseract.js tai vastaava paikallinen OCR-ratkaisu.
 - Supabase Auth.
 - Supabase PostgreSQL.
 - Supabase Realtime.
@@ -196,7 +195,6 @@ Valitaan yksi:
 
 - QR-koodi
 - Viivakoodi
-- OCR-tekstintunnistus
 
 Yhdellä listalla voi olla vain yksi kameralla käytettävä lukutapa. Lukutapaa ei tarvitse vaihtaa kesken listan.
 
@@ -252,34 +250,9 @@ Sama kameran edessä paikallaan oleva koodi ei saa aiheuttaa jatkuvia tallennusy
 
 Älä hidasta tarpeettomasti seuraavan eri koodin lukemista.
 
-## 10. OCR-tekstintunnistus
+## 10. Vanhat OCR-listat
 
-OCR toteutetaan paikallisesti käyttäjän laitteella.
-
-Tunnistettavia tietoja:
-
-- IMEI-numerot.
-- MAC-osoitteet.
-- Sarjanumerot.
-- Muut kirjain- ja numerosarjat.
-
-Toimintamalli:
-
-1. Tunnista teksti kamerakuvasta.
-2. Näytä tunnistettu koodi käyttäjälle.
-3. Anna mahdollisuus korjata koodia.
-4. Käyttäjä hyväksyy koodin.
-5. Suorita validointi ja duplikaattien tarkistus.
-6. Tallenna koodi.
-7. Palaa lukutilaan.
-
-OCR-tulosta ei tallenneta ilman käyttäjän vahvistusta.
-
-Huomioi tyypilliset OCR-virheet, kuten O/0, I/1, S/5 ja B/8.
-
-Älä tee epävarmoja merkkikorjauksia huomaamattomasti.
-
-OCR:n tulee toimia offline-tilassa tarvittavien resurssien lataamisen jälkeen.
+Versiosta 1.0.2 alkaen aiemmin luodut OCR-listat toimivat manuaalisina listoina. Niiden sisältö ja lukuajat säilyvät. Listan voi avata, sitä voi muokata, sille voi lisätä koodeja käsin ja sen voi viedä Exceliin.
 
 ## 11. Koodien validointi
 
@@ -437,7 +410,6 @@ Olemassa olevan paikallisesti ladatun listan käyttäminen jatkuu verkkoyhteyden
 
 - Kamera toimii.
 - Koodien lukeminen toimii.
-- Aiemmin ladatut OCR-resurssit toimivat.
 - Koodit tallentuvat IndexedDB-tietokantaan.
 - Paikallinen duplikaattien tarkistus toimii.
 - Synkronoimattomat tapahtumat säilyvät sovelluksen sulkemisen jälkeen.
@@ -792,7 +764,6 @@ Testattavat ominaisuudet:
 
 - Todellisten QR-koodien lukeminen.
 - Todellisten viivakoodien lukeminen.
-- OCR.
 - Automaattitarkennus.
 - Zoomaus.
 - Kameran valo.
@@ -915,7 +886,6 @@ Julkaisu tapahtuu Code Scanner -projektin alle. Älä muuta rahkama.fi-verkkotun
 - Kamera.
 - QR.
 - Viivakoodit.
-- OCR.
 - Zoomaus.
 - Tarkennus.
 - Lukupalaute.
@@ -986,7 +956,6 @@ Sovellus on hyväksyttävissä, kun:
 - Listan voi luoda kummallakin laitteella.
 - Lista näkyy toisella laitteella.
 - QR- ja viivakoodien lukeminen toimii.
-- OCR-koodin voi vahvistaa ja tallentaa.
 - Luettu koodi näkyy tietokoneella automaattisesti.
 - Duplikaatit estetään myös samanaikaisissa tallennuksissa.
 - Offline-koodit säilyvät ja synkronoituvat.

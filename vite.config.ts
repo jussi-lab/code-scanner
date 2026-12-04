@@ -1,22 +1,9 @@
 import { createHash } from 'node:crypto'
 import { readFileSync, readdirSync } from 'node:fs'
-import { createRequire } from 'node:module'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { defineConfig, loadEnv } from 'vite'
 
-const require = createRequire(import.meta.url)
 const base = '/code-scanner/'
-const worker = dirname(require.resolve('tesseract.js/package.json'))
-const core = dirname(require.resolve('tesseract.js-core/package.json'))
-const lang = dirname(require.resolve('@tesseract.js-data/eng/package.json'))
-const ocr = {
-  'worker.min.js': join(worker, 'dist/worker.min.js'),
-  'worker.min.js.LICENSE.txt': join(worker, 'dist/worker.min.js.LICENSE.txt'),
-  'tesseract-core-lstm.wasm.js': join(core, 'tesseract-core-lstm.wasm.js'),
-  'tesseract-core-lstm.wasm': join(core, 'tesseract-core-lstm.wasm'),
-  'eng.traineddata.gz': join(lang, '4.0.0_best_int/eng.traineddata.gz'),
-  'tesseract-license.txt': join(core, 'LICENSE'),
-}
 
 export default defineConfig(({ mode, command, isPreview }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_')
@@ -41,20 +28,11 @@ export default defineConfig(({ mode, command, isPreview }) => {
         if (command !== 'build' || !endpoint) return html
         const conn = endpoint.origin + ' wss://' + endpoint.host
         const policy = [
-          "default-src 'self'", "script-src 'self' 'wasm-unsafe-eval'", "worker-src 'self'",
+          "default-src 'self'", "script-src 'self'", "worker-src 'self'",
           "object-src 'none'", "base-uri 'none'", "form-action 'self'", "img-src 'self' data: blob:",
           "media-src 'self' blob:", "connect-src 'self' " + conn,
         ].join('; ')
         return html.replace('<title>', '<meta http-equiv="Content-Security-Policy" content="' + policy + '"><title>')
-      },
-      configureServer(server) {
-        server.middlewares.use((request, response, next) => {
-          const key = request.url?.split('?')[0].split('/ocr/')[1]
-          if (!key || !Object.hasOwn(ocr, key)) return next()
-          response.setHeader('Content-Type', key.endsWith('.js') ? 'text/javascript' :
-            key.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream')
-          response.end(readFileSync(ocr[key as keyof typeof ocr]))
-        })
       },
       generateBundle(_options, bundle) {
         const hash = createHash('sha256')
@@ -65,11 +43,6 @@ export default defineConfig(({ mode, command, isPreview }) => {
         }
         const publicFiles = readdirSync('public').filter(file => /\.(png|webmanifest)$/.test(file))
         for (const file of publicFiles) hash.update(readFileSync(join('public', file)))
-        for (const [file, path] of Object.entries(ocr)) {
-          const source = readFileSync(path)
-          hash.update(source)
-          this.emitFile({ type: 'asset', fileName: 'ocr/' + file, source })
-        }
         const template = readFileSync('scripts/sw.template', 'utf8')
         hash.update(template)
         this.emitFile({
