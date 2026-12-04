@@ -1,10 +1,12 @@
 # Arkkitehtuuri
 
-Vite rakentaa TypeScript-sovelluksen GitHub Pagesiin polkuun `/code-scanner/`. Käyttöliittymä käyttää selaimen natiiveja elementtejä. ZXing lukee QR- ja viivakoodit rajatusta kamerakuvasta, ja Tesseract.js käsittelee OCR-kuvan paikallisessa Web Workerissa. Tesseractin kielidata ja WASM toimitetaan saman sivuston kautta. Ensimmäinen OCR-käyttö lataa resurssit välimuistiin. Service Worker tallentaa sovelluskuoren ja versionoidut JavaScript- ja CSS-resurssit. Vanhat sovellusvälimuistit poistetaan uuden workerin aktivoituessa avointen välilehtien sulkemisen jälkeen. IndexedDB-jono säilyy päivityksissä. Uuden sovellusversion ensimmäinen OCR-käyttö voi tarvita yhteyden.
+Vite rakentaa TypeScript-sovelluksen GitHub Pagesiin polkuun `/code-scanner/`. Käyttöliittymä käyttää selaimen natiiveja elementtejä. ZXing lukee QR- ja viivakoodit rajatusta kamerakuvasta. Service Worker tallentaa sovelluskuoren ja versionoidut JavaScript- ja CSS-resurssit. Vanhat sovellusvälimuistit poistetaan uuden workerin aktivoituessa avointen välilehtien sulkemisen jälkeen. IndexedDB-jono säilyy päivityksissä.
 
 ## Tietomalli ja käyttöoikeudet
 
 `lists` omistaa koonnit ja Excel-viennin revision. `codes` viittaa listaan ja säilyttää alkuperäisen UTC-lukuajan. `user_settings` sisältää kielen, teeman, äänen ja värinän. `code_operations` säilyttää onnistuneiden tapahtumien UUID:t idempotenssia varten. Tietokanta normalisoi samalla tavalla syötetyt MAC-osoitteet ja valvoo `UNIQUE (list_id, normalized_code)` -rajoitetta. Enintään 2 000 tavun avain sisältää kanonisen tunnisteen. Pidemmän tunnisteen avain käyttää SHA-256:ta PostgreSQL:n B-tree-rajan vuoksi. Varsinainen koodi säilyy kokonaisena, ja lisäyksessä mahdollinen hash-törmäys ilmoitetaan virheenä.
+
+Uudet listat käyttävät QR- tai viivakoodilukua. Vanhat OCR-listat säilyttävät tietokannan lukutavan arvon `ocr`, jonka käyttöliittymä näyttää manuaalisena syöttönä. Versio 1.0.2 käyttää nykyistä skeemaa. Vanhojen listojen avaaminen, muokkaaminen, käsin syöttäminen ja Excel-vienti toimivat samoilla operaatioilla kuin muillakin listoilla.
 
 RLS rajaa taulut käyttäjän omistamiin riveihin. Anonyymiltä roolilta puuttuvat taulu- ja RPC-oikeudet. Kopiointi ja koodien muutokset ajavat tietokantafunktiot kutsujan oikeuksilla. Triggerit hoitavat revision ja lähettävät yksityisen Broadcast-ilmoituksen. Palvelin palauttaa sovellustiedot tunnistetulle omistajalle, eikä kuvia välitetä palvelimelle. Pages-build rajoittaa CSP:llä verkkoyhteydet Supabase-projektiin ja omaan sivustoon.
 
@@ -19,7 +21,7 @@ RLS rajaa taulut käyttäjän omistamiin riveihin. Anonyymiltä roolilta puuttuv
 
 ## Selainympäristö
 
-Service Worker `/code-scanner/sw.js` rekisteröidään nimenomaisesti polulle `/code-scanner/`. Selain suosii tarkimmin polkua vastaavaa rekisteröintiä. Mahdollinen sivuston juuren Service Worker voi käsitellä ensimmäisen sovelluslatauksen ennen Code Scannerin rekisteröinnin aktivoitumista. Julkaisun jälkeen tämä tarkistetaan sivuston todellisella kokoonpanolla. Cache Storage -avaimet alkavat `code-scanner:` ja päivityksen siivous käyttää samaa etuliitettä. Sovelluksen IndexedDB:n nimi on `code-scanner` ja paikallisasetusavaimet alkavat `code-scanner-`. Tesseract käyttää yleistä `keyval-store`-tietokantaa, johon kielidata tallennetaan `code-scanner-ocr/`-alkuisella avaimella.
+Service Worker `/code-scanner/sw.js` rekisteröidään nimenomaisesti polulle `/code-scanner/`. Selain suosii tarkimmin polkua vastaavaa rekisteröintiä. Mahdollinen sivuston juuren Service Worker voi käsitellä ensimmäisen sovelluslatauksen ennen Code Scannerin rekisteröinnin aktivoitumista. Julkaisun jälkeen tämä tarkistetaan sivuston todellisella kokoonpanolla. Cache Storage -avaimet alkavat `code-scanner:` ja päivityksen siivous käyttää samaa etuliitettä. Sovelluksen IndexedDB:n nimi on `code-scanner` ja paikallisasetusavaimet alkavat `code-scanner-`. Version 1.0.2 worker poistaa vanhassa yleisessä `keyval-store`-tietokannassa olevan Code Scannerin kielidata-avaimen `code-scanner-ocr/eng.traineddata`. Jaetussa tietokannassa voi olla muiden sovellusten kielidataa, joten siivous rajataan tähän avaimeen.
 
 Origin muodostuu protokollasta, verkkotunnuksesta ja portista. Saman HTTPS-originin muut sovellukset jakavat selaimen luottamusrajan ja voivat periaatteessa käyttää Code Scannerin selaintallennusta. Polku, tallennusavainten etuliitteet ja Service Workerin scope ehkäisevät tahattomia törmäyksiä.
 
@@ -27,4 +29,4 @@ Kameran natiivizoomaus hyväksytään, kun videoraidan `getSettings().zoom` vast
 
 ## Riippuvuudet
 
-Supabase JS, `write-excel-file` ja Tesseractin kielidatan npm-paketti ovat MIT-lisensoituja. `idb` käyttää ISC-lisenssiä. ZXing ja Tesseract.js sekä Tesseractin WASM-ydin käyttävät Apache 2.0 -lisenssiä. npm-lukitustiedosto kiinnittää testatut versiot. Nykyisen lukitustiedoston `npm audit` -tulos on dokumentoitu testiohjeeseen.
+Supabase JS ja `write-excel-file` ovat MIT-lisensoituja. `idb` käyttää ISC-lisenssiä. ZXing käyttää Apache 2.0 -lisenssiä. npm-lukitustiedosto kiinnittää testatut versiot. Nykyisen lukitustiedoston `npm audit` -tulos on dokumentoitu testiohjeeseen.

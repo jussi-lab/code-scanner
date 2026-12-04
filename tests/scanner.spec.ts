@@ -45,12 +45,7 @@ async function syntheticCamera(context: BrowserContext) {
       drawing.fillStyle = 'white'
       drawing.fillRect(0, 0, canvas.width, canvas.height)
       drawing.fillStyle = 'black'
-      if (mode === 'ocr') {
-        drawing.font = 'bold 100px monospace'
-        drawing.textAlign = 'center'
-        drawing.textBaseline = 'middle'
-        drawing.fillText('OCR8042', 600, 450)
-      } else {
+      if (mode !== 'blank') {
         const label = new Image()
         label.src = 'data:image/png;base64,' + images[mode as 'qr' | 'barcode']
         await label.decode()
@@ -198,7 +193,7 @@ test('list copy, rename, archive, reopen, deletion and synced settings', async (
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
 })
 
-test('QR and Code 128 via live synthetic video, plus local OCR confirmation offline', async ({ page, context }) => {
+test('QR and Code 128 via live synthetic video', async ({ page, context }) => {
   const fixture = new SupabaseFixture()
   await fixture.attach(context)
   await syntheticCamera(context)
@@ -207,32 +202,18 @@ test('QR and Code 128 via live synthetic video, plus local OCR confirmation offl
   await page.reload()
   await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true)
   for (const [mode, title, code] of [
-    ['qr', 'QR tags', '000041'], ['barcode', 'Barcode tags', 'BAR00042'], ['ocr', 'OCR tags', 'OCR8042'],
+    ['qr', 'QR tags', '000041'], ['barcode', 'Barcode tags', 'BAR00042'],
   ] as const) {
     await newList(page, title, mode)
     await page.getByRole('button', { name: title }).click()
     await page.evaluate(value => sessionStorage.setItem('camera-label', value), mode)
     await page.getByRole('button', { name: 'Avaa kamera' }).click()
-    if (mode === 'ocr') {
-      await page.getByRole('button', { name: 'Tunnista teksti' }).click()
-      await expect(page.getByRole('dialog').getByLabel('Koodi', { exact: true })).toHaveValue(code, { timeout: 25_000 })
-      expect(fixture.codes.find(row => row.code === code)).toBeUndefined()
-      await page.getByRole('button', { name: 'Peruuta' }).click()
-      await page.getByRole('button', { name: '← ' + title }).click()
-      await context.setOffline(true)
-      await page.getByRole('button', { name: 'Avaa kamera' }).click()
-      await page.getByRole('button', { name: 'Tunnista teksti' }).click()
-      await expect(page.getByRole('dialog').getByLabel('Koodi', { exact: true })).toHaveValue(code, { timeout: 15_000 })
-      await page.getByRole('button', { name: 'Hyväksy ja tallenna' }).click()
-      await expect(page.locator('.syncbar')).toContainText('Synkronoimatta 1')
-      await context.setOffline(false)
-    }
     await expect(page.locator('#camera-last')).toHaveText(code, { timeout: 9000 })
     await expect.poll(() => fixture.codes.filter(row => row.code === code).length).toBe(1)
     await page.getByRole('button', { name: '← ' + title }).click()
     await page.getByRole('button', { name: '← Listat' }).click()
   }
-  expect(fixture.writes).toBe(3)
+  expect(fixture.writes).toBe(2)
 })
 
 test('preserves a queued code if another device deletes the list', async ({ browser, page, context }) => {
@@ -304,12 +285,12 @@ test('targets the Excel notice by list presence and stops live scanning on archi
   try {
     await login(page)
     await login(device)
-    await newList(page, 'Aktiivinen luku', 'ocr')
+    await newList(page, 'Aktiivinen luku')
     await newList(page, 'Toinen lista')
-    await device.evaluate(() => sessionStorage.setItem('camera-label', 'ocr'))
+    await device.evaluate(() => sessionStorage.setItem('camera-label', 'blank'))
     await device.getByRole('button', { name: 'Aktiivinen luku' }).click()
     await device.getByRole('button', { name: 'Avaa kamera' }).click()
-    await expect(device.getByRole('button', { name: 'Tunnista teksti' })).toBeEnabled()
+    await expect(device.getByRole('slider', { name: 'Zoomaus' })).toBeEnabled()
     await expect(page.locator('.syncbar .phone')).toBeVisible()
     await page.getByRole('button', { name: 'Toinen lista' }).click()
     await page.getByRole('button', { name: 'Excel-vienti' }).click()
@@ -334,16 +315,16 @@ test('verifies native zoom and uses digital zoom when hardware ignores constrain
   await fixture.attach(context)
   await syntheticCamera(context)
   await login(page)
-  await newList(page, 'Zoom', 'ocr')
+  await newList(page, 'Zoom')
   await page.getByRole('button', { name: 'Avaa lista Zoom', exact: true }).click()
   for (const mode of ['native', 'ignored']) {
     await page.evaluate(value => {
-      sessionStorage.setItem('camera-label', 'ocr')
+      sessionStorage.setItem('camera-label', 'blank')
       sessionStorage.setItem('camera-zoom', value)
       localStorage.setItem('code-scanner-zoom', '1')
     }, mode)
     await page.getByRole('button', { name: 'Avaa kamera' }).click()
-    await expect(page.getByRole('button', { name: 'Tunnista teksti' })).toBeEnabled()
+    await expect(page.getByRole('slider', { name: 'Zoomaus' })).toBeEnabled()
     await page.locator('#zoom').fill('2')
     const readZoom = () => page.locator('video').evaluate(video => {
       const media = video as HTMLVideoElement
@@ -363,19 +344,48 @@ test('limits the worker to Code Scanner and leaves sibling cache storage intact'
   await page.evaluate(async () => {
     const cache = await caches.open('another-application:fixture')
     await cache.put('/sibling-only', new Response('untouched'))
+    const old = await caches.open('code-scanner:old-fixture')
+    await old.put('/code-scanner/ocr/eng.traineddata.gz', new Response('obsolete'))
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open('keyval-store')
+      request.onupgradeneeded = () => request.result.createObjectStore('keyval')
+      request.onerror = () => reject(request.error)
+      request.onsuccess = () => {
+        const db = request.result
+        const tx = db.transaction('keyval', 'readwrite')
+        tx.objectStore('keyval').put('obsolete', 'code-scanner-ocr/eng.traineddata')
+        tx.objectStore('keyval').put('untouched', './eng.traineddata')
+        tx.oncomplete = () => { db.close(); resolve() }
+        tx.onabort = () => reject(tx.error)
+      }
+    })
   })
   await login(page)
+  await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true)
   const result = await page.evaluate(async () => {
     const worker = await navigator.serviceWorker.ready
     const sibling = await caches.open('another-application:fixture')
+    const languageKeys = await new Promise<IDBValidKey[]>((resolve, reject) => {
+      const open = indexedDB.open('keyval-store')
+      open.onerror = () => reject(open.error)
+      open.onsuccess = () => {
+        const db = open.result
+        const request = db.transaction('keyval').objectStore('keyval').getAllKeys()
+        request.onsuccess = () => { db.close(); resolve(request.result) }
+        request.onerror = () => { db.close(); reject(request.error) }
+      }
+    })
     return {
       scope: new URL(worker.scope).pathname,
+      languageKeys,
       sibling: await (await sibling.match('/sibling-only'))?.text(),
       cacheNames: await caches.keys(),
       outside: Boolean(await navigator.serviceWorker.getRegistration('/sibling-only')),
     }
   })
   expect(result).toMatchObject({ scope: '/code-scanner/', sibling: 'untouched', outside: false })
+  expect(result.languageKeys).toEqual(['./eng.traineddata'])
+  expect(result.cacheNames).not.toContain('code-scanner:old-fixture')
   expect(result.cacheNames.filter(name => name.startsWith('code-scanner:'))).toHaveLength(1)
 })
 
@@ -426,7 +436,7 @@ test('keeps lists, settings, Presence, drafts and Excel file handles separate wh
   await syntheticCamera(phone)
   try {
     await login(page)
-    await newList(page, 'Ensimmäisen käyttäjän lista', 'ocr')
+    await newList(page, 'Ensimmäisen käyttäjän lista')
     await page.getByRole('button', { name: 'Ensimmäisen käyttäjän lista' }).click()
     await manual(page, '001-PRIVATE')
     await expect.poll(() => fixture.codes.map(row => row.code)).toEqual(['001-PRIVATE'])
@@ -439,6 +449,7 @@ test('keeps lists, settings, Presence, drafts and Excel file handles separate wh
 
     const cameraPage = await phone.newPage()
     await login(cameraPage)
+    await cameraPage.evaluate(() => sessionStorage.setItem('camera-label', 'blank'))
     await cameraPage.getByRole('button', { name: 'Ensimmäisen käyttäjän lista' }).click()
     await cameraPage.getByRole('button', { name: 'Avaa kamera' }).click()
     await expect(page.locator('.syncbar .phone')).toBeVisible()
@@ -504,4 +515,44 @@ test('a recovery link changes only the intended account password', async ({ cont
   await page.getByRole('button', { name: 'Kirjaudu sisään' }).click()
   await expect(page.getByRole('alert')).toContainText('Kirjautuminen epäonnistui')
   await login(page, 'second@example.invalid', 'second-updated-password')
+})
+
+test('opens, edits and exports an existing OCR list using manual entry only', async ({ context, page }) => {
+  const fixture = new SupabaseFixture()
+  const id = 'legacy-list'
+  const at = '2026-07-16T10:00:33.000Z'
+  fixture.lists.push({ id, name: 'Vanha lista', code_type: 'general', scan_method: 'ocr',
+    revision: 1, updated_at: at, archived_at: null, last_exported_at: null, last_exported_revision: null })
+  fixture.codes.push({ id: 'legacy-code', list_id: id, code: '000123', normalized_code: '000123',
+    scanned_at: at, updated_at: at })
+  await fixture.attach(context)
+  await login(page)
+  await page.getByRole('button', { name: 'Uusi lista' }).click()
+  await expect(page.getByLabel('Lukutapa').locator('option')).toHaveText(['QR-koodi', 'Viivakoodi'])
+  await page.getByRole('button', { name: 'Peruuta' }).click()
+  await page.getByRole('button', { name: 'Avaa lista Vanha lista' }).click()
+  await expect(page.getByText('Yleinen koodi · Manuaalinen syöttö')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Avaa kamera' })).toHaveCount(0)
+  await expect(page.getByRole('cell', { name: '000123', exact: true })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Nimeä uudelleen' }).click()
+  await page.getByLabel('Listan nimi').fill('Päivitetty vanha lista')
+  await page.getByRole('button', { name: 'Tallenna', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Päivitetty vanha lista' })).toBeVisible()
+  await page.getByRole('row').filter({ hasText: '000123' }).getByRole('button', { name: 'Muokkaa' }).click()
+  await page.getByLabel('Koodi', { exact: true }).fill('000124')
+  await page.getByRole('button', { name: 'Tallenna', exact: true }).click()
+  await manual(page, '000125')
+  await expect.poll(() => fixture.codes.map(row => row.code)).toEqual(['000124', '000125'])
+  expect(fixture.codes[0].scanned_at).toBe(at)
+
+  await page.getByRole('button', { name: 'Excel-vienti' }).click()
+  const downloaded = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Lataa Excel' }).click()
+  const download = await downloaded
+  const files = unzipSync(new Uint8Array(await readFile((await download.path())!)))
+  const strings = strFromU8(files['xl/sharedStrings.xml'])
+  expect(strings).toContain('Päivitetty vanha lista')
+  expect(strings).toContain('000124')
+  expect(strings).toContain('000125')
 })

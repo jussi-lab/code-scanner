@@ -1,6 +1,6 @@
 {
   "name": "code-scanner",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Personal PWA for scanning QR codes, barcodes and device identifiers with real-time synchronization and Excel export.",
   "scripts": {
     "dev": "vite",
@@ -24,11 +24,8 @@
   "homepage": "https://github.com/jussi-lab/code-scanner#readme",
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",
-    "@tesseract.js-data/eng": "^1.0.0",
     "@zxing/library": "^0.23.0",
     "idb": "^8.0.4",
-    "tesseract.js": "^7.0.0",
-    "tesseract.js-core": "^7.0.0",
     "write-excel-file": "^4.1.1"
   },
   "devDependencies": {
