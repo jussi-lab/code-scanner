@@ -68,12 +68,10 @@ main { padding-block: 1.6rem max(5rem, env(safe-area-inset-bottom)); }
 .page-title p { margin-top: .35rem; }
 .section-title { margin-block: 1.5rem .65rem; }
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: .85rem; }
-.card { padding: .8rem 1rem 1rem; }
-.list-link {
-  display: flex; justify-content: space-between; width: 100%; text-align: left;
-  font-size: 1.16rem; padding: 0; gap: .5rem; overflow-wrap: anywhere;
-}
-.list-link span { color: var(--accent); }
+.card { padding: .8rem 1rem 1rem; cursor: pointer; }
+.card-heading { display: flex; justify-content: space-between; align-items: start; gap: .75rem; }
+.card-heading h3 { min-width: 0; padding-block: .5rem; font-size: 1.16rem; overflow-wrap: anywhere; }
+.list-open { flex: none; padding-inline: .75rem; font-size: .88rem; white-space: nowrap; }
 .card .muted, .export-state { font-size: .84rem; }
 .card dl { display: grid; grid-template-columns: auto 1fr; gap: 1rem; margin: .85rem 0; padding-block: .6rem; border-block: 1px solid var(--border); }
 .card dt { color: var(--muted); font-size: .75rem; }

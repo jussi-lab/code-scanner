@@ -335,7 +335,7 @@ test('verifies native zoom and uses digital zoom when hardware ignores constrain
   await syntheticCamera(context)
   await login(page)
   await newList(page, 'Zoom', 'ocr')
-  await page.getByRole('button', { name: 'Zoom', exact: true }).click()
+  await page.getByRole('button', { name: 'Avaa lista Zoom', exact: true }).click()
   for (const mode of ['native', 'ignored']) {
     await page.evaluate(value => {
       sessionStorage.setItem('camera-label', 'ocr')
@@ -377,4 +377,38 @@ test('limits the worker to Code Scanner and leaves sibling cache storage intact'
   })
   expect(result).toMatchObject({ scope: '/code-scanner/', sibling: 'untouched', outside: false })
   expect(result.cacheNames.filter(name => name.startsWith('code-scanner:'))).toHaveLength(1)
+})
+
+test('opens the whole list card and its localized button on desktop and mobile', async ({ context, page }) => {
+  const fixture = new SupabaseFixture()
+  await fixture.attach(context)
+  await login(page)
+  const title = 'PitkäListanNimiIlmanVälilyöntejä'.repeat(3)
+  await newList(page, title)
+
+  for (const [language, theme, label, back] of [
+    ['fi', 'light', 'Avaa lista', '← Listat'],
+    ['en', 'dark', 'Open list', '← Lists'],
+  ] as const) {
+    await page.getByRole('button', { name: 'Asetukset', exact: true }).click()
+    await page.getByLabel('Kieli').selectOption(language)
+    await page.getByLabel('Teema').selectOption(theme)
+    await page.getByRole('button', { name: 'Tallenna', exact: true }).click()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: 800 })
+      const card = page.getByRole('article').filter({ has: page.getByRole('heading', { name: title }) })
+      const open = card.getByRole('button', { name: label + ' ' + title, exact: true })
+      await expect(open).toHaveText(label + ' →')
+      expect(await page.locator('body').evaluate(body => body.scrollWidth)).toBeLessThanOrEqual(width)
+      await open.focus()
+      await open.press('Enter')
+      await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible()
+      await page.getByRole('button', { name: back }).click()
+      await card.locator('.export-state').click()
+      await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible()
+      await page.getByRole('button', { name: back }).click()
+    }
+  }
 })
